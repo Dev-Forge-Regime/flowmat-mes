@@ -31,7 +31,7 @@ jobs:
           found=$(git log --format='%h%x09author: %an <%ae>%x09committer: %cn <%ce>%x09co-authors: %(trailers:key=Co-authored-by,valueonly,separator=%x2C )' "${range[@]}" \
             | grep -iE 'claude|anthropic|codex|openai|chatgpt' || true)
           if [ -n "$found" ]; then
-            echo "::error::AI assistant identity in commit metadata. Remove the Co-authored-by trailer or re-author these commits (see AGENTS.md)."
+            echo "::error::AI assistant identity in commit metadata. Remove the Co-authored-by trailer or re-author these commits (see CONTRIBUTING.md)."
             printf '%s\n' "$found"
             exit 1
           fi
