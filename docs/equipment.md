@@ -14,6 +14,10 @@ Under `/api/equipments`, with the HTTP contract and numbers of FlowMat's `/equip
 
 Items are this service's copies. The project's time zone and holidays are read from FlowMat for each request; when they cannot be read, the request fails (502) instead of counting a holiday as a working day.
 
+### One query set
+
+`/api/equipments/today` reads the whole project at once: equipment, calendars, shifts, days of their own and downtime, five queries however much equipment there is. A test counts them. The hours come from the same code as `GET /api/equipments/{id}/availability`.
+
 ## What is not
 
 - **Changeover rules on item attributes, and the changeover preview.** They match on setup attributes, which item copies do not carry yet. Leaving the rules out is safer than answering as if no rule matched.

@@ -1,5 +1,6 @@
 package org.myweb.flowmat.mes.equipment.repository;
 
+import java.util.Collection;
 import java.util.List;
 import org.myweb.flowmat.mes.equipment.domain.entity.EquipmentCalendar;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +15,8 @@ public interface EquipmentCalendarRepository extends JpaRepository<EquipmentCale
 
     /** The equipment's shifts, earliest start first. */
     List<EquipmentCalendar> findAllByEquipmentIdOrderByShiftStartAscShiftIdAsc(String equipmentId);
+    List<EquipmentCalendar> findAllByEquipmentIdInOrderByShiftStartAscShiftIdAsc(Collection<String> equipmentIds);
+
     /** One calendar version's shifts, earliest start first. */
     List<EquipmentCalendar> findAllByScheduleIdOrderByShiftStartAscShiftIdAsc(String scheduleId);
 }
