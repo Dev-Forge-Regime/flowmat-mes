@@ -63,6 +63,22 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
     expect(hours).toMatchObject({ availableHours: 18, holidays: [day(1)] })
   })
 
+  const mine = `/mes-api/projects/${project}/workers/${OWNER}`
+  await test.step('people are FlowMat\'s members, and their hours leave out its holiday', async () => {
+    await page.getByRole('link', { name: '근무' }).click()
+    await expect(page.getByRole('button', { name: 'Viewer 자세히' })).toBeVisible()
+    await page.getByRole('region', { name: '내 출퇴근' }).getByRole('button', { name: '출근' }).click()
+    await expect(page.getByText('근무 중', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /^Demo.* 자세히$/ }).click()
+    await page.getByRole('button', { name: '교대 더하기' }).click()
+    for (const name of ['토', '일']) await page.getByRole('button', { name, exact: true }).click()
+    await page.getByRole('button', { name: '교대 저장' }).click()
+    await expect(page.getByRole('status')).toHaveText('교대를 저장했습니다.')
+    expect(await api('GET', `${mine}/availability?from=${encodeURIComponent(`${day(0)}T00:00:00+09:00`)}&to=${encodeURIComponent(`${day(3)}T00:00:00+09:00`)}`))
+      .toMatchObject({ workingHours: 18, holidays: [day(1)] })
+    await api('PUT', `${mine}/labor-rates`, { hourlyRate: 15000, effectiveFrom: day(0) })
+  })
+
   await test.step('items are FlowMat\'s, and a routing is approved', async () => {
     await page.getByRole('link', { name: '공정 순서' }).click()
     await page.getByRole('button', { name: 'FlowMat에서 품목 가져오기' }).click()
@@ -102,7 +118,15 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
 
   await test.step('a viewer reads and is refused', async () => {
     const other = await (await browser.newContext()).newPage()
-    await signIn(other, VIEWER)
+    const viewer = await signIn(other, VIEWER)
+    await viewer('GET', mine)
+    const token = { Authorization: `Bearer ${await other.evaluate(async () => {
+      const csrf = (await (await fetch('/api/auth/csrf')).json()).data as string
+      return (await (await fetch('/api/auth/refresh', { method: 'POST', headers: { 'X-XSRF-TOKEN': csrf } })).json()).data.accessToken as string
+    })}` }
+    for (const path of ['attendance', 'attendance-pay', 'labor-rates', 'labor-premiums']) {
+      expect((await page.request.get(`${mine}/${path}`, { headers: token })).status(), path).toBe(403)
+    }
     await other.getByRole('button', { name: /절단/ }).click()
     await other.getByRole('button', { name: '수량 적기' }).click()
     await other.getByRole('dialog').getByRole('textbox', { name: '양품' }).fill('1')

@@ -27,6 +27,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   }
 }
 
+const worker = (projectId: string, userId: string) => `/mes-api/projects/${encodeURIComponent(projectId)}/workers/${encodeURIComponent(userId)}`
+
 const query = (values: Record<string, string>) => new URLSearchParams(values).toString()
 
 export type Project = { projectId: string; projectName: string }
@@ -93,6 +95,27 @@ export type EquipmentSchedule = {
   calendar: { shifts: Shift[]; weeklyHours: number } | null
   downtimes: { downtimeId: string; downtimeType: string; startsAt: string; endsAt: string; hours: number; reason: string | null }[]
 }
+
+/** A person's week. {@code rota} says that the shifts change from week to week; each shift then has its {@code rotaWeek}. */
+export type Worker = {
+  userId: string
+  owner: boolean
+  calendarSet: boolean
+  weeklyHours: number | null
+  shifts: (Shift & { shiftId: string; rotaWeek: number })[]
+  daysOff: { dayOffId: string; firstDay: string; lastDay: string; reason: string | null }[]
+  rota: { weeks: number; startsOn: string; currentWeek: number } | null
+  schedules: { scheduleId: string; effectiveFrom: string | null; current: boolean }[]
+}
+
+export type AttendanceLine = {
+  attendanceId: string; workDate: string; clockIn: string; clockOut: string | null; minutes: number | null; note: string | null
+  recordedBy: string; cancelled: boolean; cancelledBy: string | null; cancelReason: string | null
+}
+
+export type Attendance = { from: string; to: string; today: string; open: AttendanceLine | null; days: { date: string; attendedMinutes: number }[]; lines: AttendanceLine[] }
+
+export type ClockIn = { requestId: string; clockIn: string; clockOut: string | null; note: string | null }
 
 export type ReasonKind = 'pause' | 'defect'
 
@@ -180,6 +203,9 @@ export const api = {
   me: () => call<{ userId: string }>('GET', '/api/users/me'),
   projects: () => call<Project[]>('GET', '/api/projects'),
 
+  /** Names come from FlowMat straight to the screen; this service keeps ids only. */
+  members: (projectId: string) => call<{ userId: string; userName: string | null }[]>('GET', `/api/project-members?${query({ projectId })}`),
+
   board: (projectId: string, upTo?: string) => call<Job[]>('GET', `/mes-api/jobs?${query({ projectId, ...(upTo ? { upTo } : {}) })}`),
   createJob: (body: { requestId: string; projectId: string; itemId: string; targetQuantity: number; workDate: string; note: string | null }) =>
     call<Job>('POST', '/mes-api/jobs', body),
@@ -198,6 +224,18 @@ export const api = {
   addDowntime: (equipmentId: string, body: { downtimeType: string; startsAt: string; endsAt: string; reason: string | null }) =>
     call<EquipmentSchedule>('POST', `/mes-api/equipments/${equipmentId}/downtimes`, body),
   removeDowntime: (equipmentId: string, downtimeId: string) => call<EquipmentSchedule>('DELETE', `/mes-api/equipments/${equipmentId}/downtimes/${downtimeId}`),
+
+  workers: (projectId: string) => call<Worker[]>('GET', `/mes-api/projects/${encodeURIComponent(projectId)}/workers`),
+  setWorkerShifts: (projectId: string, userId: string, shifts: Shift[]) => call<Worker>('PUT', `${worker(projectId, userId)}/shifts`, { shifts }),
+  addDayOff: (projectId: string, userId: string, body: { firstDay: string; lastDay: string | null; reason: string | null }) =>
+    call<Worker>('POST', `${worker(projectId, userId)}/days-off`, body),
+  removeDayOff: (projectId: string, userId: string, dayOffId: string) => call<Worker>('DELETE', `${worker(projectId, userId)}/days-off/${dayOffId}`),
+  attendance: (projectId: string, userId: string) => call<Attendance>('GET', `${worker(projectId, userId)}/attendance`),
+  clockIn: (projectId: string, userId: string, body: ClockIn) => call<Attendance>('POST', `${worker(projectId, userId)}/attendance`, body),
+  clockOut: (projectId: string, userId: string, attendanceId: string) =>
+    call<Attendance>('POST', `${worker(projectId, userId)}/attendance/${attendanceId}/clock-out`, {}),
+  cancelAttendance: (projectId: string, userId: string, attendanceId: string, reason: string) =>
+    call<Attendance>('POST', `${worker(projectId, userId)}/attendance/${attendanceId}/cancel`, { reason }),
 
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),
