@@ -1,15 +1,16 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { api, type Attendance, type AttendanceLine, type ClockIn, type Worker } from './api'
+import { useClockIn } from './clockin'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
 import { DAYS, ShiftEditor, when } from './ShiftEditor'
-import { decided } from './unsent'
 import { duration, number } from './work'
 
 /** The caller's own attendance first, then everyone's week. Hourly rates and pay are left out: terminals on the floor are shared. */
 export function PeoplePage({ projectId, userId }: { projectId: string; userId: string }) {
   const read = useCallback(() => api.workers(projectId), [projectId])
   const { data, error, reload, change } = usePolled(read, 60)
+  const name = useNames(projectId)
   const [chosen, setChosen] = useState<string | null>(null)
 
   if (!data) return error ? <p role="alert" className="error">{error}</p> : <p className="empty">근무를 읽는 중…</p>
@@ -19,21 +20,21 @@ export function PeoplePage({ projectId, userId }: { projectId: string; userId: s
     <div className="page">
       <h1>근무</h1>
       {error && <p role="alert" className="error">{error} 마지막으로 읽은 내용입니다.</p>}
-      <AttendancePanel title="내 출퇴근" projectId={projectId} userId={userId} />
+      <AttendancePanel title="내 출퇴근" projectId={projectId} actorId={userId} userId={userId} name={name} />
       <h2>사람</h2>
       <ul className="jobs">
         {[...data].sort((a, b) => Number(mine(b)) - Number(mine(a))).map((one) => (
           <li key={one.userId} className="panel stack">
             <div className="head">
-              <h3>{one.userId}{mine(one) && ' (나)'} {one.owner && <span className="badge retired">소유자</span>}</h3>
-              <button aria-expanded={chosen === one.userId} aria-label={`${one.userId} 자세히`} onClick={() => setChosen(chosen === one.userId ? null : one.userId)}>자세히</button>
+              <h3>{name(one.userId)}{mine(one) && ' (나)'} {one.owner && <span className="badge retired">소유자</span>}</h3>
+              <button aria-expanded={chosen === one.userId} aria-label={`${name(one.userId)} 자세히`} onClick={() => setChosen(chosen === one.userId ? null : one.userId)}>자세히</button>
             </div>
             <Week worker={one} />
             {chosen === one.userId && (
               <>
                 <Calendar projectId={projectId} worker={one} editable={owner || mine(one)}
                   onChanged={(next) => { change((all) => (all ?? []).map((other) => (other.userId === next.userId ? next : other))); void reload() }} />
-                {owner && !mine(one) && <AttendancePanel title={`${one.userId} 출퇴근`} projectId={projectId} userId={one.userId} />}
+                {owner && !mine(one) && <AttendancePanel title={`${name(one.userId)} 출퇴근`} projectId={projectId} actorId={userId} userId={one.userId} name={name} />}
               </>
             )}
           </li>
@@ -41,6 +42,20 @@ export function PeoplePage({ projectId, userId }: { projectId: string; userId: s
       </ul>
     </div>
   )
+}
+
+/** What to call someone: the name FlowMat gives, with the id when two share it, and the id alone without a name. */
+function useNames(projectId: string) {
+  const read = useCallback(() => api.members(projectId), [projectId])
+  const { data } = usePolled(read, 300)
+  return useMemo(() => {
+    const names = new Map((data ?? []).map((one) => [one.userId, one.userName]))
+    return (userId: string) => {
+      const name = names.get(userId)
+      if (!name) return userId
+      return [...names.values()].filter((other) => other === name).length > 1 ? `${name}(${userId})` : name
+    }
+  }, [data])
 }
 
 /** The week in words, such as "월화수목금 09:00–18:00". */
@@ -126,16 +141,18 @@ function Calendar({ projectId, worker, editable, onChanged }: { projectId: strin
   )
 }
 
-function AttendancePanel({ title, projectId, userId }: { title: string; projectId: string; userId: string }) {
-  const read = useCallback(() => api.attendance(projectId, userId), [projectId, userId])
+function AttendancePanel({ title, projectId, actorId, userId, name }: { title: string; projectId: string; actorId: string; userId: string; name: (userId: string) => string }) {
+  const { waiting: unsent, send, discard, settle } = useClockIn(projectId, actorId, userId)
+  const read = useCallback(async () => {
+    const next = await api.attendance(projectId, userId)
+    settle(next)
+    return next
+  }, [projectId, userId, settle])
   const { data, error: unread, reload, change } = usePolled(read, 60)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [cancelling, setCancelling] = useState<AttendanceLine | null>(null)
   const [adding, setAdding] = useState(false)
-  // A clock-in without an answer goes again as it was, so it counts once and at the time of the first press.
-  // Once it shows in the list it did arrive, and the next press is a new one.
-  const unanswered = useRef<ClockIn | null>(null)
 
   async function run(action: () => Promise<Attendance>) {
     setBusy(true)
@@ -154,19 +171,7 @@ function AttendancePanel({ title, projectId, userId }: { title: string; projectI
     }
   }
 
-  const clockIn = () => run(async () => {
-    const before = unanswered.current
-    if (before && data?.lines.some((line) => Date.parse(line.clockIn) === Date.parse(before.clockIn))) unanswered.current = null
-    unanswered.current ??= { requestId: crypto.randomUUID(), clockIn: new Date().toISOString(), clockOut: null, note: null }
-    try {
-      const next = await api.clockIn(projectId, userId, unanswered.current)
-      unanswered.current = null
-      return next
-    } catch (problem) {
-      if (decided(problem)) unanswered.current = null
-      throw problem
-    }
-  })
+  const clockIn = () => run(() => send({ requestId: crypto.randomUUID(), clockIn: new Date().toISOString(), clockOut: null, note: null }))
 
   const open = data?.open
   const minutes = data?.days.reduce((sum, day) => sum + day.attendedMinutes, 0) ?? 0
@@ -174,6 +179,15 @@ function AttendancePanel({ title, projectId, userId }: { title: string; projectI
     <section className="panel stack" aria-label={title}>
       <h2>{title}</h2>
       {(error ?? unread) && <p role="alert" className="error">{error ?? unread}</p>}
+      {unsent && !busy && (
+        <div className="unsent" role="alert">
+          <p><strong>{when(unsent.clockIn)} 출근을 보내지 못했습니다.</strong> 보내면 그 시각으로 적힙니다. 버리면 적히지 않습니다.</p>
+          <div className="row">
+            <button onClick={() => { discard(); void reload() }}>버리기</button>
+            <button className="primary big" onClick={() => void run(() => send(unsent))}>{when(unsent.clockIn)} 출근 보내기</button>
+          </div>
+        </div>
+      )}
       {!data && !unread && <p className="muted">읽는 중…</p>}
       {data && (
         <>
@@ -181,7 +195,7 @@ function AttendancePanel({ title, projectId, userId }: { title: string; projectI
           <div className="actions">
             {open
               ? <button className="huge primary" disabled={busy} onClick={() => void run(() => api.clockOut(projectId, userId, open.attendanceId))}>퇴근</button>
-              : <button className="huge primary" disabled={busy} onClick={() => void clockIn()}>출근</button>}
+              : <button className="huge primary" disabled={busy || unsent !== null} onClick={() => void clockIn()}>출근</button>}
           </div>
           <details>
             <summary>최근 7일 · {duration(minutes * 60)}</summary>
@@ -190,8 +204,8 @@ function AttendancePanel({ title, projectId, userId }: { title: string; projectI
                 <li key={line.attendanceId} className="row">
                   <span className={line.cancelled ? 'muted' : undefined}>
                     {when(line.clockIn)} ~ {line.clockOut ? when(line.clockOut) : '근무 중'}{line.minutes !== null && ` · ${duration(line.minutes * 60)}`}
-                    {line.note && ` · ${line.note}`}{line.recordedBy !== userId && ` · ${line.recordedBy} 적음`}
-                    {line.cancelled && ` · 취소됨(${line.cancelledBy}: ${line.cancelReason})`}
+                    {line.note && ` · ${line.note}`}{line.recordedBy !== userId && ` · ${name(line.recordedBy)} 적음`}
+                    {line.cancelled && ` · 취소됨(${name(line.cancelledBy ?? '')}: ${line.cancelReason})`}
                   </span>
                   {!line.cancelled && <button aria-label={`${when(line.clockIn)} 출퇴근 취소`} onClick={() => setCancelling(line)}>취소</button>}
                 </li>

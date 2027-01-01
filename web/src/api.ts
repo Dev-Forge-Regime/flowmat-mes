@@ -203,6 +203,9 @@ export const api = {
   me: () => call<{ userId: string }>('GET', '/api/users/me'),
   projects: () => call<Project[]>('GET', '/api/projects'),
 
+  /** Names come from FlowMat straight to the screen; this service keeps ids only. */
+  members: (projectId: string) => call<{ userId: string; userName: string | null }[]>('GET', `/api/project-members?${query({ projectId })}`),
+
   board: (projectId: string, upTo?: string) => call<Job[]>('GET', `/mes-api/jobs?${query({ projectId, ...(upTo ? { upTo } : {}) })}`),
   createJob: (body: { requestId: string; projectId: string; itemId: string; targetQuantity: number; workDate: string; note: string | null }) =>
     call<Job>('POST', '/mes-api/jobs', body),

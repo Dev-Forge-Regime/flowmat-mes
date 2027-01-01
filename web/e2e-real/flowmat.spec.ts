@@ -66,10 +66,10 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
   const mine = `/mes-api/projects/${project}/workers/${OWNER}`
   await test.step('people are FlowMat\'s members, and their hours leave out its holiday', async () => {
     await page.getByRole('link', { name: '근무' }).click()
-    await expect(page.getByRole('button', { name: `${VIEWER} 자세히` })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Viewer 자세히' })).toBeVisible()
     await page.getByRole('region', { name: '내 출퇴근' }).getByRole('button', { name: '출근' }).click()
     await expect(page.getByText('근무 중', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: `${OWNER} 자세히` }).click()
+    await page.getByRole('button', { name: /^Demo.* 자세히$/ }).click()
     await page.getByRole('button', { name: '교대 더하기' }).click()
     for (const name of ['토', '일']) await page.getByRole('button', { name, exact: true }).click()
     await page.getByRole('button', { name: '교대 저장' }).click()

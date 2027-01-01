@@ -343,8 +343,8 @@ for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet'
     await expect(me).not.toContainText('교육')
 
     // The owner's week can be read and not changed, and their attendance is not offered.
-    await page.getByRole('button', { name: 'kim 자세히' }).click()
-    const boss = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^kim/ }) })
+    await page.getByRole('button', { name: '김공장 자세히' }).click()
+    const boss = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^김공장/ }) })
     await expect(boss.getByRole('button', { name: '교대 저장' })).toBeHidden()
     await expect(boss).not.toContainText('출퇴근')
   })
@@ -366,6 +366,81 @@ test('the owner writes down a missed attendance for someone else', async ({ page
   await dialog.getByLabel('퇴근').fill(`${day}T18:00`)
   await dialog.getByRole('button', { name: '적기' }).click()
   await expect(lee).toContainText('9시간 0분')
-  await expect(lee).toContainText('kim 적음')
+  await expect(lee).toContainText('김공장 적음')
   await looksRight(page)
+})
+
+test('a clock-in that was not sent waits for a decision and never lends its time to the next day', async ({ page }) => {
+  const evening = new Date(Date.now() - 86_400_000)
+  await page.clock.install({ time: evening })
+  await signIn(page)
+  await page.getByRole('link', { name: '근무' }).click()
+  const mine = page.getByRole('region', { name: '내 출퇴근' })
+  const clockIn = mine.getByRole('button', { name: '출근', exact: true })
+  await expect(clockIn).toBeVisible()
+  let down = true
+  const sent: string[] = []
+  await page.route('**/attendance', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    if (down) return route.abort()
+    sent.push(route.request().postDataJSON().clockIn)
+    return route.continue()
+  })
+  await clockIn.click()
+  const unsent = mine.getByRole('alert').filter({ hasText: '출근을 보내지 못했습니다' })
+  await expect(unsent).toBeVisible()
+  await expect(clockIn).toBeDisabled()
+  await looksRight(page)
+
+  // The next day, after a reload: it still says which time it is, and pressing 출근 needs a word on it first.
+  down = false
+  await page.clock.setSystemTime(new Date())
+  await page.reload()
+  await expect(unsent).toContainText(evening.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }))
+  await expect(clockIn).toBeDisabled()
+  await unsent.getByRole('button', { name: '버리기' }).click()
+  await expect(unsent).toBeHidden()
+  await clockIn.click()
+  await expect(mine.getByText('근무 중', { exact: true })).toBeVisible()
+  expect(sent).toHaveLength(1)
+  expect(Date.now() - Date.parse(sent[0]!)).toBeLessThan(60_000)
+  await mine.getByRole('button', { name: '퇴근' }).click()
+  await expect(clockIn).toBeEnabled()
+
+  // Sent again on request, it goes with its own number and time, and counts once.
+  await page.unrouteAll()
+  down = true
+  let first = ''
+  await page.route('**/attendance', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    if (!down) return route.continue()
+    first = route.request().postData()!
+    return route.abort()
+  })
+  await clockIn.click()
+  await expect(unsent).toBeVisible()
+  down = false
+  const again = page.waitForRequest((one) => one.method() === 'POST' && one.url().endsWith('/attendance'))
+  await unsent.getByRole('button', { name: /출근 보내기$/ }).click()
+  expect((await again).postData()).toBe(first)
+  await expect(mine.getByText('근무 중', { exact: true })).toBeVisible()
+  await mine.getByRole('button', { name: '퇴근' }).click()
+  await expect(clockIn).toBeEnabled()
+})
+
+test('the reason for a day off is not shown to other members', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('link', { name: '근무' }).click()
+  await page.getByRole('button', { name: '김공장 자세히' }).click()
+  await page.getByLabel('첫날').fill('2041-04-01')
+  await page.getByLabel('까닭').fill('병원')
+  await page.getByRole('button', { name: '쉬는 날 더하기' }).click()
+  await expect(page.getByText('2041-04-01 · 병원')).toBeVisible()
+  await page.getByRole('button', { name: '로그아웃' }).click()
+  await expect(page.getByLabel('비밀번호')).toBeVisible()
+  await signIn(page, 'lee')
+  await page.getByRole('link', { name: '근무' }).click()
+  await page.getByRole('button', { name: '김공장 자세히' }).click()
+  await expect(page.getByText('2041-04-01', { exact: true })).toBeVisible()
+  await expect(page.getByText('병원')).toBeHidden()
 })
