@@ -18,6 +18,6 @@ Both pass, and nothing in the service had to change. `.env.example` had been wro
 
 With FlowMat hanging, a press is given up after about 5 s, the service's own limit, and is kept on the device; sent again when FlowMat is back, it counts once. **While FlowMat is down nobody can record work**, only keep one press for each step, because every request asks FlowMat who is calling (ADR-001 decision 2).
 
-`/project-members` has no `userName` yet, so people show by id.
+`/project-members` had no `userName` at that commit. Since FlowMat #565 it has, and the 근무 screen shows it.
 
 Not tried: FlowMat's own screens on the same origin (both want `/`), an access token running out while in use, a real tablet, other browsers than Chromium.

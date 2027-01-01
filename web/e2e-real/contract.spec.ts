@@ -18,7 +18,7 @@ test('FlowMat answers as the adapters and the made-up FlowMat say it does', asyn
   expect(await list('/api/projects')).toContainEqual(expect.objectContaining({ projectId, projectName: expect.any(String) }))
   expect((await api('GET', `/api/projects/${projectId}`)).data).toHaveProperty('timeZone')
   expect((await api('GET', `/api/projects/${projectId}/edition`)).data).toMatchObject({ mes: true })
-  expect(await list(`/api/project-members?projectId=${projectId}`)).toEqual([expect.objectContaining({ userId: 'demo-owner', projectRole: 'owner' })])
+  expect(await list(`/api/project-members?projectId=${projectId}`)).toEqual([expect.objectContaining({ userId: 'demo-owner', userName: 'Demo Owner', projectRole: 'owner' })])
   expect(await list(`/api/holidays?projectId=${projectId}`)).toEqual([expect.objectContaining({ date: '2027-03-01' })])
   expect(await list('/api/units?includeInactive=true')).toContainEqual(expect.objectContaining({ unitId: 'unit_ea', unitCode: expect.any(String) }))
   expect(await list(`/api/items?projectId=${projectId}`)).toEqual([expect.objectContaining({
