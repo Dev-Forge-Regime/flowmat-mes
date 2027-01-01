@@ -155,6 +155,7 @@ export type RevisionContent = {
 }
 
 export const api = {
+  me: () => call<{ userId: string }>('GET', '/api/users/me'),
   projects: () => call<Project[]>('GET', '/api/projects'),
 
   board: (projectId: string, upTo?: string) => call<Job[]>('GET', `/mes-api/jobs?${query({ projectId, ...(upTo ? { upTo } : {}) })}`),

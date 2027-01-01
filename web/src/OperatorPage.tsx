@@ -10,7 +10,7 @@ const PRESS_LABEL: Record<Press['kind'], string> = { start: '시작', pause: '�
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '지움']
 
 /** The operator's screen: today's work at this terminal's work center, and large buttons for the one chosen. */
-export function OperatorPage({ projectId }: { projectId: string }) {
+export function OperatorPage({ projectId, userId }: { projectId: string; userId: string }) {
   const read = useCallback(() => api.board(projectId), [projectId])
   const readReasons = useCallback(() => api.reasons(projectId), [projectId])
   // Without the list a press still goes, only with no reason.
@@ -22,6 +22,8 @@ export function OperatorPage({ projectId }: { projectId: string }) {
   const [refusal, setRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const { waiting, send: sendKept } = useUnsent(projectId)
+  // On a shared terminal the next person may find a press of the one before.
+  const [confirming, setConfirming] = useState<Unsent | null>(null)
 
   async function send(one: Unsent) {
     setBusy(true)
@@ -45,10 +47,22 @@ export function OperatorPage({ projectId }: { projectId: string }) {
       <p><strong>서버가 받았는지 알 수 없는 기록입니다.</strong> 연결을 확인하고 다시 보내세요. 두 번 기록되지 않습니다.</p>
       {waiting.map((one) => (
         <div key={one.press.requestId} className="row">
-          <span>{one.label}</span>
-          <button className="primary big" onClick={() => void send(one)}>다시 보내기</button>
+          <span>{one.label}{one.userId !== userId && <strong> · {one.userId}의 기록</strong>}</span>
+          <button className="primary big" onClick={() => (one.userId === userId ? void send(one) : setConfirming(one))}>다시 보내기</button>
         </div>
       ))}
+      {confirming && (
+        <Dialog title={`${confirming.userId}의 기록입니다`} onClose={() => setConfirming(null)}>
+          <div className="stack">
+            <p>{confirming.label}</p>
+            <p>지금 보내면 {userId}의 이름으로 남습니다. {confirming.userId}의 이름으로 남기려면 그 사람이 로그인해 보내야 합니다.</p>
+            <div className="row">
+              <button className="big" autoFocus onClick={() => setConfirming(null)}>닫기</button>
+              <button className="primary big" onClick={() => { setConfirming(null); void send(confirming) }}>{userId}의 이름으로 보내기</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </section>
   )
 
@@ -64,7 +78,7 @@ export function OperatorPage({ projectId }: { projectId: string }) {
     const quantity = goodQuantity === undefined ? '' : ` 양품 ${number(goodQuantity)}, 불량 ${number(defectQuantity ?? 0)}`
     const because = reason ? ` (${reason.name})` : ''
     const label = `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} ${PRESS_LABEL[kind]}${quantity}${because}`
-    void send({ stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity, reasonId: reason?.reasonId ?? null }, label })
+    void send({ userId, stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity, reasonId: reason?.reasonId ?? null }, label })
   }
   // The next press of this step waits for the one before it: a finish must not overtake a start.
   const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)

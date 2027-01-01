@@ -19,6 +19,8 @@ A job is one item to make on a day, by the routing revision approved for that da
 
 Presses are kept in `job_step_event` and never changed. Changes to one job are serialized by a lock on its row.
 
+**A press whose answer is lost** is kept in the browser with the id of the person who pressed, and sent again on request. The service records whoever is signed in when it arrives, at the time it arrives. So if someone else is signed in by then, the screen names the first person and asks before sending, and the record goes under the second.
+
 **No stock moves.** Quantities are production records (FlowMat ADR-079 decision 5).
 
 **Not the same as FlowMat's work orders.** FlowMat's work orders and runs stay the live ones for projects that use them, and nothing is copied between the two. A project uses one or the other until the move is planned.
