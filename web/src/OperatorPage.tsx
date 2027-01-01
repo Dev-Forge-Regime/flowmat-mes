@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api, ApiError, type Job, type Press } from './api'
+import { Dialog } from './Dialog'
+import { messageOf, usePolled, useStored } from './hooks'
+import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
+
+const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '지움']
+
+/** The operator's screen: today's work at this terminal's work center, and large buttons for the one chosen. */
+export function OperatorPage({ projectId }: { projectId: string }) {
+  const read = useCallback(() => api.board(projectId), [projectId])
+  const { data: jobs, error, reload, change } = usePolled(read, 15)
+  const [workCenter, setWorkCenter] = useStored(`mes.workCenter.${projectId}`, '')
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [asking, setAsking] = useState<'report' | 'finish' | null>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // A press whose answer never came. It is sent again with the same number, so it counts once whatever happened to the first.
+  const [unsent, setUnsent] = useState<{ stepId: string; press: Press } | null>(null)
+
+  async function send(stepId: string, press: Press) {
+    setBusy(true)
+    setRefusal(null)
+    try {
+      const job = await api.press(stepId, press)
+      change((now) => now && now.map((one) => (one.jobId === job.jobId ? job : one)))
+      setUnsent(null)
+      setAsking(null)
+    } catch (problem) {
+      const unknown = problem instanceof ApiError && (problem.status === 0 || problem.status >= 500)
+      setUnsent(unknown ? { stepId, press } : null)
+      setRefusal(unknown ? null : messageOf(problem))
+      setAsking(null)
+      if (!unknown) void reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!jobs) return error ? <p role="alert" className="error">{error}</p> : <p className="empty">작업을 읽는 중…</p>
+
+  const centers = workCentersOf(jobs)
+  // A work center with nothing to do today keeps its place on this terminal.
+  const shownCenters = workCenter && !centers.includes(workCenter) ? [...centers, workCenter] : centers
+  const tasks = tasksOf(jobs, workCenter || null)
+  const task = tasksOf(jobs, null).find((one) => one.step.jobStepId === chosen) ?? null
+  const press = (kind: Press['kind'], good?: number, defect?: number) => {
+    if (task) void send(task.step.jobStepId, { requestId: crypto.randomUUID(), kind, goodQuantity: good, defectQuantity: defect })
+  }
+
+  return (
+    <div className={task ? 'operator has-task' : 'operator'}>
+      <section className="task-list" aria-label="오늘의 작업">
+        <h1>오늘의 작업</h1>
+        <div className="chips" role="group" aria-label="작업장">
+          {['', ...shownCenters].map((name) => (
+            <button key={name} aria-pressed={workCenter === name} onClick={() => setWorkCenter(name)}>{name || '모두'}</button>
+          ))}
+        </div>
+        {error && <p role="alert" className="error">{error} 마지막으로 읽은 내용입니다.</p>}
+        {tasks.length === 0 && <p className="empty">오늘 할 작업이 없습니다. 작업은 반장이 현황 화면에서 만듭니다.</p>}
+        <ul>
+          {tasks.map((one) => (
+            <li key={one.step.jobStepId}>
+              <button className={`task ${one.step.status}`} aria-current={one.step.jobStepId === chosen ? 'true' : undefined}
+                onClick={() => { setChosen(one.step.jobStepId); setRefusal(null) }}>
+                <span className={`badge ${one.step.status}`}>{STATUS_LABEL[one.step.status]}</span>
+                {one.job.late && <span className="badge late">늦음</span>}
+                <strong>{one.step.stepName}</strong>
+                <span>{one.job.itemName}</span>
+                <span className="muted">{one.job.jobNo}번 · {number(one.step.goodQuantity)} / {number(one.job.targetQuantity)} {one.job.unitCode}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {task && (
+        <section className="task-detail panel" aria-label="고른 작업">
+          <button className="back" onClick={() => setChosen(null)}>← 목록</button>
+          <TaskDetail task={task} />
+          {refusal && <p role="alert" className="error">{refusal}</p>}
+          {unsent ? (
+            <div role="alert" className="unsent">
+              <p><strong>보냈는지 알 수 없습니다.</strong> 연결을 확인하고 다시 보내세요. 두 번 기록되지 않습니다.</p>
+              <button className="primary huge" disabled={busy} onClick={() => void send(unsent.stepId, unsent.press)}>다시 보내기</button>
+            </div>
+          ) : (
+            <div className="actions">
+              {(task.step.status === 'ready' || task.step.status === 'paused') && (
+                <button className="primary huge" disabled={busy} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
+              )}
+              {task.step.status === 'running' && <button className="huge" disabled={busy} onClick={() => press('pause')}>멈춤</button>}
+              {(task.step.status === 'running' || task.step.status === 'paused') && (
+                <>
+                  <button className="huge" disabled={busy} onClick={() => setAsking('report')}>수량 적기</button>
+                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={busy} onClick={() => setAsking('finish')}>완료</button>
+                </>
+              )}
+              {task.step.status === 'done' && <p>끝난 작업입니다. 잘못 끝냈으면 반장이 현황 화면에서 다시 엽니다.</p>}
+            </div>
+          )}
+          {asking && (
+            <QuantityDialog task={task} finishing={asking === 'finish'} busy={busy} onClose={() => setAsking(null)}
+              onSend={(good, defect) => press(asking, good, defect)} />
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function TaskDetail({ task }: { task: Task }) {
+  const { job, step, previous } = task
+  const worked = useWorked(job, step.jobStepId)
+  return (
+    <>
+      <h2>{step.stepName} <span className={`badge ${step.status}`}>{STATUS_LABEL[step.status]}</span></h2>
+      <p className="item">{job.itemName} <span className="muted">{job.itemCode} · {job.jobNo}번</span></p>
+      <dl className="figures">
+        <div><dt>목표</dt><dd>{number(job.targetQuantity)} {job.unitCode}</dd></div>
+        <div><dt>양품</dt><dd>{number(step.goodQuantity)}</dd></div>
+        <div><dt>불량</dt><dd>{number(step.defectQuantity)}</dd></div>
+        <div><dt>일한 시간</dt><dd>{duration(worked)} <small className="muted">표준 {number(step.standardMinutes)}분</small></dd></div>
+      </dl>
+      <ul className="notes">
+        {previous && <li>앞 단계 {previous.stepName}에서 양품 {number(previous.goodQuantity)} {job.unitCode}</li>}
+        {(step.workCenter || step.equipmentName) && <li>{[step.workCenter, step.equipmentName].filter(Boolean).join(' · ')}</li>}
+        {step.workCondition && <li>작업 조건: {step.workCondition}</li>}
+        {job.note && <li>메모: {job.note}</li>}
+      </ul>
+    </>
+  )
+}
+
+/** The worked time, counted on here between reads while the step runs. */
+function useWorked(job: Job, stepId: string) {
+  const step = job.steps.find((one) => one.jobStepId === stepId)!
+  const [passed, setPassed] = useState(0)
+  useEffect(() => {
+    const since = Date.now()
+    const count = () => setPassed(Math.floor((Date.now() - since) / 1000))
+    const timer = window.setInterval(count, 1000)
+    return () => {
+      window.clearInterval(timer)
+      setPassed(0)
+    }
+  }, [job, stepId])
+  return step.workedSeconds + (step.status === 'running' ? passed : 0)
+}
+
+function QuantityDialog({ task, finishing, busy, onClose, onSend }: {
+  task: Task; finishing: boolean; busy: boolean; onClose: () => void; onSend: (good: number, defect: number) => void
+}) {
+  const [good, setGood] = useState('')
+  const [defect, setDefect] = useState('')
+  const [field, setField] = useState<'good' | 'defect'>('good')
+  const [error, setError] = useState<string | null>(null)
+  const left = remaining(task)
+  const set = field === 'good' ? setGood : setDefect
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const [goodNumber, defectNumber] = [parseQuantity(good), parseQuantity(defect)]
+    if (goodNumber === null || defectNumber === null) return setError('수량은 0 이상의 숫자로 적으세요.')
+    const before = finishing ? task.step.goodQuantity + task.step.defectQuantity : 0
+    if (goodNumber + defectNumber + before === 0) return setError('만든 수량을 적으세요.')
+    onSend(goodNumber, defectNumber)
+  }
+
+  return (
+    <Dialog title={finishing ? '작업 완료' : '수량 적기'} onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted">
+          이번에 만든 것만 적습니다. 지금까지 양품 {number(task.step.goodQuantity)}, 불량 {number(task.step.defectQuantity)} {task.job.unitCode}
+        </p>
+        <div className="quantity-fields">
+          <label className={field === 'good' ? 'on' : ''}>양품
+            <input inputMode="none" autoFocus value={good} placeholder="0" onFocus={() => setField('good')} onChange={(event) => setGood(event.target.value)} />
+          </label>
+          <label className={field === 'defect' ? 'on' : ''}>불량
+            <input inputMode="none" value={defect} placeholder="0" onFocus={() => setField('defect')} onChange={(event) => setDefect(event.target.value)} />
+          </label>
+        </div>
+        {left > 0 && <button type="button" onClick={() => setGood(String(left))}>양품에 남은 {number(left)} 모두</button>}
+        <div className="pad" role="group" aria-label={`${field === 'good' ? '양품' : '불량'} 숫자판`}>
+          {KEYS.map((key) => <button key={key} type="button" onClick={() => set((text) => typeKey(text, key))}>{key}</button>)}
+        </div>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="row">
+          <button type="button" className="big" onClick={onClose}>닫기</button>
+          <button className="primary big" disabled={busy}>{finishing ? '완료' : '적기'}</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

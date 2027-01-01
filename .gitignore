@@ -28,3 +28,5 @@ Thumbs.db
 # Front end
 node_modules/
 dist/
+test-results/
+playwright-report/

@@ -1,0 +1,146 @@
+import { expect, test, type Page } from '@playwright/test'
+
+let count = 0
+
+async function signIn(page: Page, user = 'kim') {
+  await page.goto('/')
+  await page.getByLabel('아이디 또는 이메일').fill(user)
+  await page.getByLabel('비밀번호').fill('x')
+  await page.getByRole('button', { name: '로그인' }).click()
+  await expect(page.getByRole('link', { name: '작업', exact: true })).toBeVisible()
+}
+
+/** An item with an approved one-step or two-step routing and a job for 100 of it, all made on the screens. */
+async function makeJob(page: Page, steps: string[]) {
+  const code = `T${Date.now()}${count++}`
+  await page.getByRole('link', { name: '공정 순서' }).click()
+  await page.getByRole('button', { name: '품목 더하기' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('품목 코드').fill(code)
+  await dialog.getByLabel('품목 이름').fill(`손잡이 ${code}`)
+  await dialog.getByRole('button', { name: '더하기' }).click()
+  await page.getByRole('listitem').filter({ hasText: code }).getByRole('button', { name: '공정 순서 만들기' }).click()
+  for (const [index, name] of steps.entries()) {
+    await page.getByRole('button', { name: '단계 더하기' }).click()
+    const step = page.getByRole('group', { name: `${index + 1}단계` })
+    await step.getByLabel('단계 이름').fill(name)
+    await step.getByLabel('작업장').fill('1라인')
+    await step.getByLabel('작업 시간(분)').fill('30')
+  }
+  await page.getByRole('button', { name: '저장하고 승인' }).click()
+  await expect(page.getByRole('status')).toHaveText('승인했습니다.')
+
+  await page.getByRole('link', { name: '현황' }).click()
+  await page.getByRole('button', { name: '작업 만들기' }).click()
+  await dialog.getByLabel('품목').selectOption({ label: `${code} 손잡이 ${code} (EA)` })
+  await dialog.getByLabel('목표 수량').fill('100')
+  await dialog.getByRole('button', { name: '만들기' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('heading', { name: code })).toBeVisible()
+  return code
+}
+
+async function openTask(page: Page, code: string, step: string) {
+  await page.getByRole('link', { name: '작업', exact: true }).click()
+  await page.getByRole('region', { name: '오늘의 작업' }).getByRole('button', { name: new RegExp(`${step}.*${code}`) }).click()
+  return page.getByRole('region', { name: '고른 작업' })
+}
+
+async function noSidewaysScroll(page: Page) {
+  const wide = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth
+    if (document.documentElement.scrollWidth <= width) return []
+    return [...document.querySelectorAll('body *')].filter((one) => one.getBoundingClientRect().right > width + 1)
+      .map((one) => `${one.tagName}.${one.className} ${Math.round(one.getBoundingClientRect().right)}`)
+  })
+  expect(wide, 'elements wider than the screen').toEqual([])
+}
+
+for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true], ['desk', 1280, 800, false]] as const) {
+  test(`a job goes from the routing to done on a ${name}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page)
+    if (dark) await page.getByRole('button', { name: '어둡게' }).click()
+    const code = await makeJob(page, ['절단', '조립'])
+    await noSidewaysScroll(page)
+    await page.screenshot({ path: info.outputPath('board.png') })
+
+    const task = await openTask(page, code, '절단')
+    await task.getByRole('button', { name: '시작' }).click()
+    await expect(task.getByText('하는 중')).toBeVisible()
+    await noSidewaysScroll(page)
+    await page.screenshot({ path: info.outputPath('task.png') })
+
+    await task.getByRole('button', { name: '수량 적기' }).click()
+    const dialog = page.getByRole('dialog')
+    for (const key of ['4', '0']) await dialog.getByRole('button', { name: key, exact: true }).click()
+    await dialog.getByRole('textbox', { name: '불량' }).click()
+    await dialog.getByRole('button', { name: '2', exact: true }).click()
+    await page.screenshot({ path: info.outputPath('quantity.png') })
+    await dialog.getByRole('button', { name: '적기' }).click()
+    await task.getByRole('button', { name: '멈춤' }).click()
+    await task.getByRole('button', { name: '다시 시작' }).click()
+    await task.getByRole('button', { name: '완료' }).click()
+    await dialog.getByRole('button', { name: '양품에 남은 60 모두' }).click()
+    await dialog.getByRole('button', { name: '완료' }).click()
+    await expect(task.getByText('끝난 작업입니다')).toBeVisible()
+    await expect(task.getByRole('definition').nth(1)).toHaveText('100')
+
+    await page.getByRole('link', { name: '현황' }).click()
+    const row = page.getByRole('listitem').filter({ hasText: code }).getByRole('row', { name: /절단/ })
+    await expect(row).toContainText('끝남')
+    await row.getByRole('button', { name: '고치기' }).click()
+    await dialog.getByLabel('양품 합계').fill('98')
+    await dialog.getByRole('button', { name: '수량 고치기' }).click()
+    await expect(row.getByRole('cell').nth(1)).toHaveText('98')
+  })
+}
+
+test('a press whose answer is lost is sent again and counts once', async ({ page }) => {
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  const task = await openTask(page, code, '절단')
+  await task.getByRole('button', { name: '시작' }).click()
+  await task.getByRole('button', { name: '수량 적기' }).click()
+  // The service carries the press out, and the answer never arrives.
+  await page.route('**/events', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+  await page.getByRole('dialog').getByRole('textbox', { name: '양품' }).fill('30')
+  await page.getByRole('dialog').getByRole('button', { name: '적기' }).click()
+  await expect(task.getByText('보냈는지 알 수 없습니다.')).toBeVisible()
+  await task.getByRole('button', { name: '다시 보내기' }).click()
+  await expect(task.getByRole('definition').nth(1)).toHaveText('30')
+})
+
+test('a task is worked with the keyboard alone', async ({ page }) => {
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  await openTask(page, code, '절단')
+  const press = async (name: string) => {
+    await page.getByRole('button', { name, exact: true }).focus()
+    await page.keyboard.press('Enter')
+  }
+  await press('시작')
+  await expect(page.getByRole('button', { name: '멈춤' })).toBeVisible()
+  await press('완료')
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: '양품' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await press('완료')
+  await page.keyboard.type('100')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('끝난 작업입니다')).toBeVisible()
+})
+
+test('a reload keeps the session, and an editor cannot approve', async ({ page }) => {
+  await signIn(page, 'lee')
+  await page.reload()
+  await page.getByRole('link', { name: '공정 순서' }).click()
+  await page.getByRole('button', { name: 'FlowMat에서 품목 가져오기' }).click()
+  await expect(page.getByRole('status')).toContainText('품목')
+  const bolt = page.getByRole('listitem').filter({ hasText: 'M-1' })
+  await bolt.getByRole('button', { name: '공정 순서 만들기' }).click()
+  await page.getByRole('button', { name: '저장하고 승인' }).click()
+  await expect(page.getByText('승인하지 못했습니다. 프로젝트 소유자만')).toBeVisible()
+  await page.getByRole('button', { name: '로그아웃' }).click()
+  await expect(page.getByLabel('비밀번호')).toBeVisible()
+})

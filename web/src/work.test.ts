@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import type { Job, JobStep, StepStatus } from './api'
+import { duration, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
+
+const step = (stepNo: number, status: StepStatus, workCenter: string | null, goodQuantity = 0): JobStep => ({
+  jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentName: null, workCondition: null, status,
+  goodQuantity, defectQuantity: 0, workedSeconds: 0, standardMinutes: 1, lastUserId: null,
+})
+
+const job = (jobNo: number, steps: JobStep[], targetQuantity = 10): Job => ({
+  jobId: `j${jobNo}`, jobNo, itemId: 'i', itemCode: 'A', itemName: '가', unitCode: 'EA', targetQuantity, workDate: '2027-01-01',
+  note: null, status: 'open', late: false, steps,
+})
+
+describe('tasks', () => {
+  const jobs = [job(1, [step(1, 'done', '2라인'), step(2, 'ready', '1라인')]), job(2, [step(1, 'running', '1라인'), step(2, 'paused', null)])]
+
+  it('puts what runs first and keeps the order of the jobs', () => {
+    expect(tasksOf(jobs, null).map((one) => `${one.job.jobNo}-${one.step.stepNo}`)).toEqual(['2-1', '2-2', '1-2', '1-1'])
+  })
+
+  it('knows the step before', () => {
+    expect(tasksOf(jobs, null).map((one) => one.previous?.stepNo ?? null)).toEqual([null, 1, 1, null])
+  })
+
+  it('keeps one work center', () => {
+    expect(tasksOf(jobs, '1라인')).toHaveLength(2)
+    expect(workCentersOf(jobs)).toEqual(['1라인', '2라인'])
+  })
+
+  it('counts what is left without float noise and never below 0', () => {
+    const left = (good: number, target: number) => remaining(tasksOf([job(1, [step(1, 'running', null, good)], target)], null)[0]!)
+    expect(left(0.1, 0.3)).toBe(0.2)
+    expect(left(12, 10)).toBe(0)
+  })
+})
+
+describe('typed quantities', () => {
+  it('reads plain numbers only', () => {
+    expect(['', '1,200', '2.5', '-1', '1e3', 'a', '1.1234567'].map(parseQuantity)).toEqual([0, 1200, 2.5, null, null, null, null])
+  })
+
+  it('follows the number pad', () => {
+    expect(['1', '0', '.', '.', '5', '지움'].reduce(typeKey, '')).toBe('10.')
+    expect(typeKey('0', '7')).toBe('7')
+    expect(typeKey('', '.')).toBe('0.')
+    expect(typeKey('1.123456', '7')).toBe('1.123456')
+  })
+})
+
+it('shows time in minutes and hours', () => {
+  expect([59, 60, 3661].map(duration)).toEqual(['0분', '1분', '1시간 1분'])
+})

@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api, refresh, signIn, signOut, whenSignedOut, type Project } from './api'
+import { BoardPage } from './BoardPage'
+import { messageOf, useStored } from './hooks'
+import { OperatorPage } from './OperatorPage'
+import { RoutingPage } from './RoutingPage'
+
+const PAGES = [
+  ['work', '작업'],
+  ['board', '현황'],
+  ['routings', '공정 순서'],
+] as const
+
+type Page = (typeof PAGES)[number][0]
+
+function pageOf(hash: string): Page {
+  return PAGES.find(([id]) => `#/${id}` === hash)?.[0] ?? 'work'
+}
+
+export function App() {
+  const [state, setState] = useState<'starting' | 'out' | 'in'>('starting')
+
+  useEffect(() => {
+    whenSignedOut(() => setState('out'))
+    void refresh().then((restored) => setState(restored ? 'in' : 'out'))
+  }, [])
+
+  if (state === 'starting') return <p className="empty">여는 중…</p>
+  return state === 'out' ? <SignIn onDone={() => setState('in')} /> : <Shell />
+}
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError(null)
+    try {
+      await signIn(String(form.get('user')), String(form.get('password')))
+      onDone()
+    } catch (problem) {
+      setError(messageOf(problem))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="sign-in">
+      <form className="panel stack" onSubmit={submit}>
+        <h1>FlowMat MES</h1>
+        <p className="muted">FlowMat 계정으로 로그인합니다.</p>
+        <label>아이디 또는 이메일<input name="user" autoComplete="username" required autoFocus /></label>
+        <label>비밀번호<input name="password" type="password" autoComplete="current-password" required /></label>
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="primary big" disabled={busy}>로그인</button>
+      </form>
+    </main>
+  )
+}
+
+function Shell() {
+  const [page, setPage] = useState<Page>(() => pageOf(location.hash))
+  const [projects, setProjects] = useState<Project[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [projectId, setProjectId] = useStored('mes.project', '')
+  const [theme, setTheme] = useStored('mes.theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+
+  const load = useCallback(() => {
+    api.projects().then((all) => { setProjects(all); setError(null) }, (problem: unknown) => setError(messageOf(problem)))
+  }, [])
+
+  useEffect(load, [load])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+  useEffect(() => {
+    const follow = () => setPage(pageOf(location.hash))
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
+
+  const project = projects?.find((one) => one.projectId === projectId) ?? projects?.[0]
+
+  return (
+    <>
+      <header className="bar">
+        <nav aria-label="화면">
+          {PAGES.map(([id, label]) => (
+            <a key={id} href={`#/${id}`} aria-current={page === id ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <div className="bar-end">
+          {projects && projects.length > 0 && (
+            <select aria-label="프로젝트" value={project?.projectId} onChange={(event) => setProjectId(event.target.value)}>
+              {projects.map((one) => <option key={one.projectId} value={one.projectId}>{one.projectName}</option>)}
+            </select>
+          )}
+          <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '밝게' : '어둡게'}</button>
+          <button onClick={() => void signOut().catch(() => {})}>로그아웃</button>
+        </div>
+      </header>
+      <main>
+        {error && <p role="alert" className="error">{error} <button onClick={load}>다시 읽기</button></p>}
+        {projects?.length === 0 && <p className="empty">들어가 있는 프로젝트가 없습니다. FlowMat에서 프로젝트를 만들거나 초대를 받으세요.</p>}
+        {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
+      </main>
+    </>
+  )
+}
