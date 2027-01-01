@@ -6,6 +6,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.myweb.flowmat.mes.equipment.repository.EquipmentRepository;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
+import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -22,6 +23,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @RequiredArgsConstructor
 public class EquipmentAccessInterceptor implements HandlerInterceptor, WebMvcConfigurer {
     private final EquipmentRepository equipment;
+    private final SignIn signIn;
     private final ProjectAccess access;
     private final ProjectCalendar calendar;
 
@@ -32,6 +34,8 @@ public class EquipmentAccessInterceptor implements HandlerInterceptor, WebMvcCon
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // First, so that someone not signed in cannot tell an id that exists from one that does not.
+        signIn.requireUserId();
         // An unknown or deleted one is left to the service, which answers 404.
         if (request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) instanceof Map<?, ?> path
             && path.get("equipmentId") instanceof String equipmentId) {

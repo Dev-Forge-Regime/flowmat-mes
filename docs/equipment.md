@@ -26,4 +26,4 @@ The services check access inside their transactions, as in FlowMat. `EquipmentAc
 
 ## Tests
 
-FlowMat's equipment tests were moved with their numbers unchanged, except those that need work orders. Not moved: the access test of calendar versions and the migration test, which set up FlowMat's own tables.
+FlowMat's equipment tests were moved with their numbers unchanged, except those that need work orders. Not moved: the migration test. `EquipmentAccessTest` stands in for the access test of calendar versions, which sets up FlowMat's own tables.
