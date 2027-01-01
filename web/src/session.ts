@@ -67,7 +67,7 @@ function flowMatSession(): SessionSource {
           token = ((await withCsrf('refresh')) as { accessToken: string }).accessToken
           return true
         } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 401) throw error
+          if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error
           token = null
           return false
         }

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type Job, type Press } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
-import { ApiError } from './session'
+import { decided, useUnsent, type Unsent } from './unsent'
 import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
+
+const PRESS_LABEL: Record<Press['kind'], string> = { start: '시작', pause: '멈춤', report: '수량', finish: '완료', correct: '고침', reopen: '다시 열기' }
 
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '지움']
 
@@ -16,42 +18,57 @@ export function OperatorPage({ projectId }: { projectId: string }) {
   const [asking, setAsking] = useState<'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // A press whose answer never came. It is sent again with the same number, so it counts once whatever happened to the first.
-  const [unsent, setUnsent] = useState<{ stepId: string; press: Press } | null>(null)
+  const { waiting, send: sendKept } = useUnsent(projectId)
 
-  async function send(stepId: string, press: Press) {
+  async function send(one: Unsent) {
     setBusy(true)
     setRefusal(null)
     try {
-      const job = await api.press(stepId, press)
-      change((now) => now && now.map((one) => (one.jobId === job.jobId ? job : one)))
-      setUnsent(null)
-      setAsking(null)
+      const job = await sendKept(one)
+      change((now) => now && now.map((other) => (other.jobId === job.jobId ? job : other)))
     } catch (problem) {
-      const unknown = problem instanceof ApiError && (problem.status === 0 || problem.status >= 500)
-      setUnsent(unknown ? { stepId, press } : null)
-      setRefusal(unknown ? null : messageOf(problem))
-      setAsking(null)
-      if (!unknown) void reload()
+      if (decided(problem)) {
+        setRefusal(`${one.label}: ${messageOf(problem)}`)
+        void reload()
+      }
     } finally {
+      setAsking(null)
       setBusy(false)
     }
   }
 
-  if (!jobs) return error ? <p role="alert" className="error">{error}</p> : <p className="empty">작업을 읽는 중…</p>
+  const unsent = waiting.length > 0 && !busy && (
+    <section className="unsent" role="alert" aria-label="보내지 못한 기록">
+      <p><strong>서버가 받았는지 알 수 없는 기록입니다.</strong> 연결을 확인하고 다시 보내세요. 두 번 기록되지 않습니다.</p>
+      {waiting.map((one) => (
+        <div key={one.press.requestId} className="row">
+          <span>{one.label}</span>
+          <button className="primary big" onClick={() => void send(one)}>다시 보내기</button>
+        </div>
+      ))}
+    </section>
+  )
+
+  if (!jobs) return <div className="page">{unsent}{error ? <p role="alert" className="error">{error}</p> : <p className="empty">작업을 읽는 중…</p>}</div>
 
   const centers = workCentersOf(jobs)
   // A work center with nothing to do today keeps its place on this terminal.
   const shownCenters = workCenter && !centers.includes(workCenter) ? [...centers, workCenter] : centers
   const tasks = tasksOf(jobs, workCenter || null)
   const task = tasksOf(jobs, null).find((one) => one.step.jobStepId === chosen) ?? null
-  const press = (kind: Press['kind'], good?: number, defect?: number) => {
-    if (task) void send(task.step.jobStepId, { requestId: crypto.randomUUID(), kind, goodQuantity: good, defectQuantity: defect })
+  const press = (kind: Press['kind'], goodQuantity?: number, defectQuantity?: number) => {
+    if (!task) return
+    const quantity = goodQuantity === undefined ? '' : ` 양품 ${number(goodQuantity)}, 불량 ${number(defectQuantity ?? 0)}`
+    const label = `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} ${PRESS_LABEL[kind]}${quantity}`
+    void send({ stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity }, label })
   }
+  // The next press of this step waits for the one before it: a finish must not overtake a start.
+  const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)
 
   return (
     <div className={task ? 'operator has-task' : 'operator'}>
       <h1>오늘의 작업</h1>
+      {(unsent || refusal) && <div className="across stack">{unsent}{refusal && <p role="alert" className="error">{refusal}</p>}</div>}
       <section className="task-list" aria-label="오늘의 작업">
         <div className="chips" role="group" aria-label="작업장">
           {['', ...shownCenters].map((name) => (
@@ -80,27 +97,19 @@ export function OperatorPage({ projectId }: { projectId: string }) {
         <section className="task-detail panel" aria-label="고른 작업">
           <button className="back" onClick={() => setChosen(null)}>← 목록</button>
           <TaskDetail task={task} />
-          {refusal && <p role="alert" className="error">{refusal}</p>}
-          {unsent ? (
-            <div role="alert" className="unsent">
-              <p><strong>보냈는지 알 수 없습니다.</strong> 연결을 확인하고 다시 보내세요. 두 번 기록되지 않습니다.</p>
-              <button className="primary huge" disabled={busy} onClick={() => void send(unsent.stepId, unsent.press)}>다시 보내기</button>
-            </div>
-          ) : (
             <div className="actions">
               {(task.step.status === 'ready' || task.step.status === 'paused') && (
-                <button className="primary huge" disabled={busy} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
+                <button className="primary huge" disabled={held} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
               )}
-              {task.step.status === 'running' && <button className="huge" disabled={busy} onClick={() => press('pause')}>멈춤</button>}
+              {task.step.status === 'running' && <button className="huge" disabled={held} onClick={() => press('pause')}>멈춤</button>}
               {(task.step.status === 'running' || task.step.status === 'paused') && (
                 <>
-                  <button className="huge" disabled={busy} onClick={() => setAsking('report')}>수량 적기</button>
-                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={busy} onClick={() => setAsking('finish')}>완료</button>
+                  <button className="huge" disabled={held} onClick={() => setAsking('report')}>수량 적기</button>
+                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={held} onClick={() => setAsking('finish')}>완료</button>
                 </>
               )}
               {task.step.status === 'done' && <p>끝난 작업입니다. 잘못 끝냈으면 반장이 현황 화면에서 다시 엽니다.</p>}
             </div>
-          )}
           {asking && (
             <QuantityDialog task={task} finishing={asking === 'finish'} busy={busy} onClose={() => setAsking(null)}
               onSend={(good, defect) => press(asking, good, defect)} />

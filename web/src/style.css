@@ -32,6 +32,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; mi
 .error { background: var(--danger-soft); color: var(--danger); }
 .notice { background: var(--ok-soft); color: var(--ok); }
 .unsent { background: var(--warn-soft); color: var(--warn); display: grid; gap: 12px; }
+.unsent .row { justify-content: space-between; }
+.unsent .big { flex: 0 1 auto; }
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
@@ -60,7 +62,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .figures small { font-size: .9rem; display: block; }
 
 .operator { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.operator > h1 { grid-column: 1 / -1; }
+.operator > h1, .across { grid-column: 1 / -1; }
 .task-list { display: grid; gap: 12px; align-content: start; }
 .task-list ul { display: grid; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

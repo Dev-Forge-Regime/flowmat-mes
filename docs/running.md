@@ -19,3 +19,5 @@ npm run lint && npm test && npm run build
 ```
 
 The page, this service and FlowMat share one origin: `/mes-api/*` goes to this service's `/api/*`, and `/api/*` to FlowMat, whose sign-in cookie is set for `/api/auth`. A deployment needs the same two routes in its reverse proxy.
+
+Outside `localhost` the screens need **HTTPS**: browsers give the numbers that mark each press (`crypto.randomUUID`) and the lock that lets tabs share FlowMat's sign-in (`navigator.locks`) to secure pages only.
