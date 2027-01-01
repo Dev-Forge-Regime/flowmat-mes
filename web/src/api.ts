@@ -48,7 +48,17 @@ export type JobStep = {
   workedSeconds: number
   standardMinutes: number
   lastUserId: string | null
+  checks: StepCheck[]
 }
+
+/** What the routing asks to look at ({@code measured}: a number is written down). */
+export type Check = { checkName: string; measured: boolean; unit: string | null; lowerLimit: number | null; upperLimit: number | null; required: boolean }
+
+/** A check of a step at work with its last result; {@code passed} is null while there is none. */
+export type StepCheck = Check & { checkId: string; passed: boolean | null; value: number | null; note: string | null; checkedBy: string | null; checkedAt: string | null }
+
+/** {@code passed} is for checks without limits: the limits decide the others. */
+export type CheckResult = { requestId: string; checkId: string; value: number | null; passed: boolean | null; note: string | null }
 
 export type Job = {
   jobId: string
@@ -179,6 +189,7 @@ export type Revision = {
     runMinutes: number
     workCondition: string | null
     materials: { itemId: string; itemCode: string; itemName: string; unitCode: string; quantity: number }[]
+    checks: Check[]
   }[]
 }
 
@@ -196,6 +207,7 @@ export type RevisionContent = {
     runMinutes: number
     workCondition: string | null
     materials: { itemId: string; quantity: number }[]
+    checks: Check[]
   }[]
 }
 
@@ -208,6 +220,7 @@ export const api = {
     call<Job>('POST', '/mes-api/jobs', body),
   cancelJob: (jobId: string, reason: string) => call<Job>('POST', `/mes-api/jobs/${jobId}/cancel`, { reason }),
   press: (jobStepId: string, press: Press) => call<Job>('POST', `/mes-api/job-steps/${jobStepId}/events`, press),
+  check: (jobStepId: string, result: CheckResult) => call<Job>('POST', `/mes-api/job-steps/${jobStepId}/checks`, result),
 
   equipments: (projectId: string) => call<Equipment[]>('GET', `/mes-api/equipments?${query({ projectId })}`),
   equipmentToday: (projectId: string) => call<EquipmentToday[]>('GET', `/mes-api/equipments/today?${query({ projectId })}`),

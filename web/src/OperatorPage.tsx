@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, type Job, type Press, type Reason } from './api'
+import { api, type CheckResult, type Job, type Press, type Reason, type StepCheck } from './api'
+import { Checks } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
 import { decided, useUnsent, type Unsent } from './unsent'
@@ -80,6 +81,15 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
     const label = `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} ${PRESS_LABEL[kind]}${quantity}${because}`
     void send({ userId, stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity, reasonId: reason?.reasonId ?? null }, label })
   }
+  const check = (one: StepCheck, result: Omit<CheckResult, 'requestId' | 'checkId'>) => {
+    if (!task) return
+    const found = result.value !== null ? `${number(result.value)}${one.unit ? ` ${one.unit}` : ''}` : result.passed ? '맞음' : '이상 있음'
+    void send({
+      userId, stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), checkId: one.checkId, ...result },
+      label: `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} 확인 ${one.checkName} ${found}`,
+    })
+  }
+  const unchecked = task?.step.checks.filter((one) => one.required && one.passed === null).length ?? 0
   // The next press of this step waits for the one before it: a finish must not overtake a start.
   const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)
 
@@ -123,11 +133,13 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
               {(task.step.status === 'running' || task.step.status === 'paused') && (
                 <>
                   <button className="huge" disabled={held} onClick={() => setAsking('report')}>수량 적기</button>
-                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={held} onClick={() => setAsking('finish')}>완료</button>
+                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={held || unchecked > 0} onClick={() => setAsking('finish')}>완료</button>
                 </>
               )}
               {task.step.status === 'done' && <p>끝난 작업입니다. 잘못 끝냈으면 반장이 현황 화면에서 다시 엽니다.</p>}
             </div>
+          {unchecked > 0 && task.step.status !== 'ready' && <p>꼭 확인할 것이 {unchecked}개 남아 완료할 수 없습니다.</p>}
+          {task.step.checks.length > 0 && <Checks key={task.step.jobStepId} checks={task.step.checks} open={task.step.status !== 'done'} held={held} onResult={check} />}
           {asking === 'pause' && (
             <Dialog title="왜 멈추나요?" onClose={() => setAsking(null)}>
               <div className="stack">

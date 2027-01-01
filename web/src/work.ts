@@ -1,4 +1,4 @@
-import type { Job, JobStep, StepStatus } from './api'
+import type { Check, Job, JobStep, StepStatus } from './api'
 
 export type Task = { job: Job; step: JobStep; previous: JobStep | null }
 
@@ -43,6 +43,20 @@ export function parseQuantity(text: string): number | null {
   const plain = text.replaceAll(',', '').trim()
   if (plain === '') return 0
   return /^\d{1,12}(\.\d{0,6})?$/.test(plain) ? Number(plain) : null
+}
+
+/** A measured value: of either sign, or null when it is no plain number. */
+export function parseMeasured(text: string): number | null {
+  const plain = text.replaceAll(',', '').trim()
+  return /^-?\d{1,12}(\.\d{0,6})?$/.test(plain) ? Number(plain) : null
+}
+
+/** The limits in words, such as "0.5 ~ 6 bar", or nothing when there are none. */
+export function limitsOf({ lowerLimit: lower, upperLimit: upper, unit }: Check): string {
+  const after = unit ? ` ${unit}` : ''
+  if (lower !== null && upper !== null) return `${number(lower)} ~ ${number(upper)}${after}`
+  if (lower !== null) return `${number(lower)}${after} 이상`
+  return upper !== null ? `${number(upper)}${after} 이하` : ''
 }
 
 /** A key of the number pad added to what is typed. */

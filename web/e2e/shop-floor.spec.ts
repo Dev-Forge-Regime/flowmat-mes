@@ -1,5 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 let count = 0
 
@@ -12,7 +12,7 @@ async function signIn(page: Page, user = 'kim') {
 }
 
 /** An item with an approved one-step or two-step routing and a job for 100 of it, all made on the screens. */
-async function makeJob(page: Page, steps: string[], equipment?: string) {
+async function makeJob(page: Page, steps: string[], equipment?: string, more?: (step: Locator) => Promise<void>) {
   const code = `T${Date.now()}${count++}`
   await page.getByRole('link', { name: '공정 순서' }).click()
   await page.getByRole('button', { name: '품목 더하기' }).click()
@@ -28,6 +28,7 @@ async function makeJob(page: Page, steps: string[], equipment?: string) {
     await step.getByLabel('작업장').fill('1라인')
     await step.getByLabel('작업 시간(분)').fill('30')
     if (equipment) await step.getByLabel('설비').selectOption({ label: equipment })
+    if (more) await more(step)
   }
   await looksRight(page)
   await page.getByRole('button', { name: '저장하고 승인' }).click()
@@ -367,5 +368,56 @@ test('the owner writes down a missed attendance for someone else', async ({ page
   await dialog.getByRole('button', { name: '적기' }).click()
   await expect(lee).toContainText('9시간 0분')
   await expect(lee).toContainText('kim 적음')
+  await looksRight(page)
+})
+
+test('a step is finished only with its required checks, and the foreman sees what was wrong', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  const code = await makeJob(page, ['절단'], undefined, async (step) => {
+    for (const [index, name] of ['압력', '외관', '청소'].entries()) {
+      await step.getByRole('button', { name: '확인 더하기' }).click()
+      await step.getByLabel(`1단계 확인 ${index + 1} 이름`).fill(name)
+    }
+    const pressure = step.getByRole('group', { name: '1단계 확인 1' })
+    await pressure.getByLabel('값을 잼').check()
+    await pressure.getByLabel('1단계 확인 1 단위').fill('bar')
+    await pressure.getByLabel('1단계 확인 1 아래 한계').fill('-0.5')
+    await pressure.getByLabel('1단계 확인 1 위 한계').fill('6')
+    await step.getByRole('group', { name: '1단계 확인 3' }).getByLabel('꼭 확인').uncheck()
+  })
+  const task = await openTask(page, code, '절단')
+  await task.getByRole('button', { name: '시작' }).click()
+  await expect(task).toContainText('꼭 확인할 것이 2개 남아')
+  await expect(task.getByRole('button', { name: '완료' })).toBeDisabled()
+  await expect(task).toContainText('-0.5 ~ 6 bar')
+
+  const dialog = page.getByRole('dialog')
+  await task.getByRole('button', { name: '압력 값 적기' }).click()
+  await dialog.getByLabel('잰 값').fill('많이')
+  await dialog.getByRole('button', { name: '적기' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('숫자로')
+  await dialog.getByLabel('잰 값').fill('6.5')
+  await looksRight(page)
+  await dialog.getByRole('button', { name: '적기' }).click()
+  await expect(task).toContainText('이상 6.5 bar')
+  // The service records the answer, and it never arrives.
+  await page.route('**/checks', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+  await task.getByRole('button', { name: '외관 맞음' }).click()
+  const unsent = page.getByRole('alert', { name: '보내지 못한 기록' })
+  await expect(unsent).toContainText('확인 외관 맞음')
+  await unsent.getByRole('button', { name: '다시 보내기' }).click()
+  await expect(unsent).toBeHidden()
+  await expect(task).not.toContainText('남아')
+  await looksRight(page)
+  await page.screenshot({ path: info.outputPath('checks.png'), fullPage: true })
+
+  await task.getByRole('button', { name: '완료' }).click()
+  await dialog.getByRole('button', { name: '양품에 남은 100 모두' }).click()
+  await dialog.getByRole('button', { name: '완료' }).click()
+  await expect(task.getByText('끝난 작업입니다')).toBeVisible()
+  await expect(task.getByRole('button', { name: '외관 맞음' })).toBeHidden()
+  await page.getByRole('link', { name: '현황' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: code }).getByRole('list', { name: /이상$/ })).toHaveText('이상 절단 · 압력 6.5 bar · kim')
   await looksRight(page)
 })

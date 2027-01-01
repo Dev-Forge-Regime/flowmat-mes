@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type Job, type JobStep, type Press, type Reason, type Routing } from './api'
+import { resultOf } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
@@ -62,6 +63,13 @@ export function BoardPage({ projectId }: { projectId: string }) {
                 </tbody>
               </table>
             </div>
+            {job.steps.some((step) => step.checks.some((one) => one.passed === false)) && (
+              <ul className="failed" aria-label={`${job.jobNo}번 이상`}>
+                {job.steps.flatMap((step) => step.checks.filter((one) => one.passed === false).map((one) => (
+                  <li key={`${step.jobStepId}${one.checkId}`}><span className="badge late">이상</span> {step.stepName} · {one.checkName}{resultOf(one)} · {one.checkedBy}</li>
+                )))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
