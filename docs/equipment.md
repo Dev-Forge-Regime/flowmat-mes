@@ -9,6 +9,7 @@ Under `/api/equipments`, with the HTTP contract and numbers of FlowMat's `/equip
 - equipment with its details, status and status history
 - calendars with several shifts and start dates, days of their own, downtime, and the time available in a period
 - changeover minutes between items
+- `GET /api/equipments/today?projectId=`, new here: each one's hours today and from today through Sunday (past days would count around the clock when a calendar is new), the downtime it is in and the next within seven days
 - hourly cost with its history
 
 Items are this service's copies. The project's time zone and holidays are read from FlowMat for each request; when they cannot be read, the request fails (502) instead of counting a holiday as a working day.
@@ -17,8 +18,8 @@ Items are this service's copies. The project's time zone and holidays are read f
 
 - **Changeover rules on item attributes, and the changeover preview.** They match on setup attributes, which item copies do not carry yet. Leaving the rules out is safer than answering as if no rule matched.
 - Load, readiness and sequence, which belong to work orders (M4).
-- Screens, and choosing equipment in a routing step.
-- Messages in Korean: these still answer in FlowMat's English, which FlowMat's screens translate.
+- On the screen: days of their own, calendar start dates and history, changeovers and hourly cost. The screen has equipment, its status, its hours today and through Sunday, weekly shifts and downtime, and a routing step picks equipment from it.
+- Messages in Korean from the service: it answers in FlowMat's English and the screen translates the common ones (`web/src/messages.ts`).
 
 ## Access
 

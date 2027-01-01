@@ -12,7 +12,7 @@ async function signIn(page: Page, user = 'kim') {
 }
 
 /** An item with an approved one-step or two-step routing and a job for 100 of it, all made on the screens. */
-async function makeJob(page: Page, steps: string[]) {
+async function makeJob(page: Page, steps: string[], equipment?: string) {
   const code = `T${Date.now()}${count++}`
   await page.getByRole('link', { name: '공정 순서' }).click()
   await page.getByRole('button', { name: '품목 더하기' }).click()
@@ -27,6 +27,7 @@ async function makeJob(page: Page, steps: string[]) {
     await step.getByLabel('단계 이름').fill(name)
     await step.getByLabel('작업장').fill('1라인')
     await step.getByLabel('작업 시간(분)').fill('30')
+    if (equipment) await step.getByLabel('설비').selectOption({ label: equipment })
   }
   await looksRight(page)
   await page.getByRole('button', { name: '저장하고 승인' }).click()
@@ -217,6 +218,46 @@ test('a lost connection while the sign-in is renewed does not sign anyone out', 
   await page.unrouteAll()
   await page.getByRole('button', { name: '다시 시도' }).click()
   await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
+})
+
+test('equipment gets shifts and downtime, and a routing step picks it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  await page.getByRole('link', { name: '설비' }).click()
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('설비 이름').fill('프레스 1호')
+  await dialog.getByLabel('설비 코드').fill('PRESS-1')
+  await dialog.getByLabel('시간당 생산량').fill('120')
+  await dialog.getByRole('button', { name: '저장' }).click()
+  const press = page.getByRole('listitem').filter({ hasText: '프레스 1호' })
+  await expect(press).toContainText('시간당 120')
+  await expect(press.getByRole('definition').first()).toHaveText('24시간')
+  await press.getByRole('button', { name: '일하는 시간' }).click()
+  await press.getByRole('button', { name: '교대 더하기' }).click()
+  await press.getByRole('button', { name: '토' }).click()
+  await press.getByRole('button', { name: '교대 저장' }).click()
+  await expect(press).toContainText('한 주에 54시간')
+  await expect(press.getByRole('definition').first()).not.toHaveText('24시간')
+  await press.getByLabel('시작').last().fill('2027-02-01T09:00')
+  await press.getByLabel('끝').last().fill('2027-02-01T08:00')
+  await press.getByRole('button', { name: '정지 더하기' }).click()
+  await expect(press.getByRole('alert')).toContainText('뒤여야')
+  await press.getByLabel('끝').last().fill('2027-02-01T12:00')
+  await press.getByLabel('까닭').fill('벨트 바꿈')
+  await press.getByRole('button', { name: '정지 더하기' }).click()
+  await expect(press).toContainText('벨트 바꿈')
+  await looksRight(page)
+
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  await dialog.getByLabel('설비 이름').fill('다른 것')
+  await dialog.getByLabel('설비 코드').fill('PRESS-1')
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('같은 설비 코드가 이미 있습니다.')
+  await dialog.getByRole('button', { name: '닫기' }).click()
+
+  const code = await makeJob(page, ['절단'], '프레스 1호')
+  await expect(await openTask(page, code, '절단')).toContainText('1라인 · 프레스 1호')
 })
 
 test('reasons are picked on the floor and add up for the foreman', async ({ page }) => {

@@ -8,7 +8,7 @@ import java.util.List;
 public record RevisionSaveRequest(Long expectedVersion, BigDecimal baseQuantity, LocalDate effectiveFrom, LocalDate effectiveTo,
                                   String note, List<Step> steps) {
 
-    public record Step(String stepName, String workCenter, String equipmentId, String equipmentName, BigDecimal setupMinutes,
+    public record Step(String stepName, String workCenter, String equipmentId, BigDecimal setupMinutes,
                        BigDecimal runMinutes, String workCondition, List<Material> materials) {
     }
 

@@ -71,6 +71,29 @@ export type Press = {
   reasonId?: string | null
 }
 
+export type EquipmentStatus = 'active' | 'maintenance' | 'inactive'
+
+export type EquipmentDetails = {
+  manufacturer: string | null; modelName: string | null; serialNo: string | null; capacityPerHour: number | null; powerKwh: number | null
+  waterLiter: number | null; location: string | null; efficiencyPercent: number | null; concurrentWorkOrders: boolean | null; concurrentLimit: number | null
+}
+
+export type Equipment = {
+  equipmentId: string; equipmentCode: string | null; equipmentName: string; equipmentType: string; equipmentStatus: EquipmentStatus; details: EquipmentDetails
+}
+
+export type DowntimeAt = { downtimeType: string; startsAt: string; endsAt: string; reason: string | null }
+
+export type EquipmentToday = { equipmentId: string; todayHours: number; weekHours: number; now: DowntimeAt | null; next: DowntimeAt | null }
+
+export type Shift = { shiftStart: string; shiftEnd: string; workDays: number[] }
+
+export type EquipmentSchedule = {
+  timeZone: string
+  calendar: { shifts: Shift[]; weeklyHours: number } | null
+  downtimes: { downtimeId: string; downtimeType: string; startsAt: string; endsAt: string; hours: number; reason: string | null }[]
+}
+
 export type ReasonKind = 'pause' | 'defect'
 
 export type Reason = { reasonId: string; kind: ReasonKind; name: string; active: boolean }
@@ -146,7 +169,6 @@ export type RevisionContent = {
     stepName: string
     workCenter: string | null
     equipmentId: string | null
-    equipmentName: string | null
     setupMinutes: number
     runMinutes: number
     workCondition: string | null
@@ -163,6 +185,19 @@ export const api = {
     call<Job>('POST', '/mes-api/jobs', body),
   cancelJob: (jobId: string, reason: string) => call<Job>('POST', `/mes-api/jobs/${jobId}/cancel`, { reason }),
   press: (jobStepId: string, press: Press) => call<Job>('POST', `/mes-api/job-steps/${jobStepId}/events`, press),
+
+  equipments: (projectId: string) => call<Equipment[]>('GET', `/mes-api/equipments?${query({ projectId })}`),
+  equipmentToday: (projectId: string) => call<EquipmentToday[]>('GET', `/mes-api/equipments/today?${query({ projectId })}`),
+  addEquipment: (body: { projectId: string; equipmentCode: string | null; equipmentName: string; equipmentType: string; details: Partial<EquipmentDetails> }) =>
+    call<Equipment>('POST', '/mes-api/equipments', body),
+  changeEquipment: (equipmentId: string, body: { equipmentName: string; equipmentStatus: EquipmentStatus; statusNote: string | null; details: EquipmentDetails }) =>
+    call<Equipment>('PUT', `/mes-api/equipments/${equipmentId}`, body),
+  schedule: (equipmentId: string) => call<EquipmentSchedule>('GET', `/mes-api/equipments/${equipmentId}/schedule`),
+  setCalendar: (equipmentId: string, shifts: Shift[]) => call<EquipmentSchedule>('PUT', `/mes-api/equipments/${equipmentId}/calendar`, { shifts }),
+  removeCalendar: (equipmentId: string) => call<EquipmentSchedule>('DELETE', `/mes-api/equipments/${equipmentId}/calendar`),
+  addDowntime: (equipmentId: string, body: { downtimeType: string; startsAt: string; endsAt: string; reason: string | null }) =>
+    call<EquipmentSchedule>('POST', `/mes-api/equipments/${equipmentId}/downtimes`, body),
+  removeDowntime: (equipmentId: string, downtimeId: string) => call<EquipmentSchedule>('DELETE', `/mes-api/equipments/${equipmentId}/downtimes/${downtimeId}`),
 
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),

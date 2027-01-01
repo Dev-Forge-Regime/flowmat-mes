@@ -53,6 +53,15 @@ export function typeKey(text: string, key: string): string {
   return parseQuantity(next) === null ? text : next
 }
 
+/** The instant at which clocks in the zone show the local time of a {@code datetime-local} field. */
+export function instantIn(timeZone: string, local: string): string {
+  const asUtc = Date.parse(`${local}:00Z`)
+  const shown = (at: number) => Date.parse(`${new Date(at).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T')}Z`)
+  // The second step settles a time close to a clock change.
+  const first = asUtc - (shown(asUtc) - asUtc)
+  return new Date(asUtc - (shown(first) - first)).toISOString()
+}
+
 /** Today in the browser's own zone, as yyyy-mm-dd. */
 export function today(offset = 0): string {
   const day = new Date()

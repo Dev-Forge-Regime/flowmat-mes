@@ -31,6 +31,8 @@ createServer((request, response) => {
   if (!roles[user]) return answer(401, null)
   if (url.pathname === '/api/users/me') return answer(200, { userId: user })
   if (url.pathname === '/api/projects') return answer(200, [{ projectId: project, projectName: '한빛 공장', projectStatus: 'active' }])
+  if (/^\/api\/projects\/[^/]+$/.test(url.pathname)) return answer(200, { projectId: project, timeZone: 'Asia/Seoul' })
+  if (url.pathname === '/api/holidays') return answer(200, [])
   if (/^\/api\/projects\/[^/]+\/edition$/.test(url.pathname)) return answer(200, { erp: true, mes: true, flow: true })
   if (url.pathname === '/api/project-members') return answer(200, Object.entries(roles).map(([userId, projectRole]) => ({ userId, projectRole })))
   if (url.pathname === '/api/units') return answer(200, [{ unitId: 'u1', unitCode: 'EA' }])

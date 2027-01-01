@@ -118,9 +118,13 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 @media (max-width: 480px) {
   .bar { padding: 8px; }
   .bar nav { width: 100%; }
-  .bar a { flex: 1; justify-content: center; padding: 0 4px; }
+  .bar a { flex: 1 1 auto; justify-content: center; padding: 0 4px; white-space: nowrap; }
   .bar-end { width: 100%; }
   .bar select { max-width: none; flex: 1; }
   .bar button { padding: 0 10px; }
   main { padding: 12px; }
 }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); gap: 4px; width: 100%; }
+.days button { padding: 0; }
+.inline input { width: auto; }
+h3 { margin: 0; font-size: 1rem; }

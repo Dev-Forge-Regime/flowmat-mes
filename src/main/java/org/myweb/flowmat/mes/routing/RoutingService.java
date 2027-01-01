@@ -11,10 +11,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.myweb.flowmat.mes.equipment.domain.entity.Equipment;
+import org.myweb.flowmat.mes.equipment.repository.EquipmentRepository;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.global.IdGenerator;
@@ -52,6 +55,7 @@ public class RoutingService {
     private final RoutingStepRepository steps;
     private final RoutingStepMaterialRepository materials;
     private final ItemRepository items;
+    private final EquipmentRepository equipment;
     private final ProjectAccess access;
     private final SignIn signIn;
     private final IdGenerator ids;
@@ -60,7 +64,8 @@ public class RoutingService {
     private final TransactionTemplate writing;
 
     public RoutingService(RoutingRepository routings, RoutingRevisionRepository revisions, RoutingStepRepository steps,
-                          RoutingStepMaterialRepository materials, ItemRepository items, ProjectAccess access, SignIn signIn,
+                          RoutingStepMaterialRepository materials, ItemRepository items, EquipmentRepository equipment,
+                          ProjectAccess access, SignIn signIn,
                           IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone,
                           PlatformTransactionManager transactions) {
         this.routings = routings;
@@ -68,6 +73,7 @@ public class RoutingService {
         this.steps = steps;
         this.materials = materials;
         this.items = items;
+        this.equipment = equipment;
         this.access = access;
         this.signIn = signIn;
         this.ids = ids;
@@ -333,7 +339,8 @@ public class RoutingService {
             step.setStepName(Input.required(one.stepName(), at + "이름", 100));
             step.setWorkCenter(Input.optional(one.workCenter(), at + "작업장", 100));
             step.setEquipmentId(Input.optional(one.equipmentId(), at + "설비", 50));
-            step.setEquipmentName(step.getEquipmentId() == null ? null : Input.required(one.equipmentName(), at + "설비 이름", 200));
+            step.setEquipmentName(step.getEquipmentId() == null ? null : liveEquipment(routing, step.getEquipmentId())
+                .orElseThrow(() -> Input.bad(at + "설비를 찾을 수 없습니다.")).getEquipmentName());
             step.setSetupMinutes(Input.notNegative(one.setupMinutes() == null ? BigDecimal.ZERO : one.setupMinutes(), at + "준비 시간"));
             step.setRunMinutes(Input.notNegative(one.runMinutes() == null ? BigDecimal.ZERO : one.runMinutes(), at + "작업 시간"));
             step.setWorkCondition(Input.optional(one.workCondition(), at + "작업 조건", 1000));
@@ -391,11 +398,20 @@ public class RoutingService {
             if (step.getWorkCenter() == null && step.getEquipmentId() == null) {
                 problems.add(step.getStepNo() + "단계에 작업장이나 설비를 정하세요.");
             }
+            if (step.getEquipmentId() != null && liveEquipment(routing, step.getEquipmentId())
+                .filter(one -> !"inactive".equals(one.getEquipmentStatus())).isEmpty()) {
+                problems.add(step.getStepNo() + "단계의 설비 " + step.getEquipmentName() + "을(를) 더는 쓰지 않습니다.");
+            }
             if (step.getRunMinutes().signum() == 0 && step.getSetupMinutes().signum() == 0) {
                 problems.add(step.getStepNo() + "단계에 표준 시간을 넣으세요.");
             }
         }
         return problems;
+    }
+
+    private Optional<Equipment> liveEquipment(Routing routing, String equipmentId) {
+        return equipment.findByEquipmentIdAndDeletedYn(equipmentId, "N")
+            .filter(one -> routing.getProjectId().equals(one.getProjectId()));
     }
 
     /** Ends an approved revision on the day before the new one starts; refuses when that is not a clean hand-over. */
