@@ -127,4 +127,6 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); gap: 4px; width: 100%; }
 .days button { padding: 0; }
 .inline input { width: auto; }
-h3 { margin: 0; font-size: 1rem; }
+h3, h4 { margin: 0; font-size: 1rem; }
+details > button { margin-top: 10px; }
+.failed { display: grid; gap: 6px; margin-top: 10px; }

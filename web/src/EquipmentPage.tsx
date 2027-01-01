@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, type Equipment, type EquipmentSchedule, type EquipmentStatus, type EquipmentToday, type DowntimeAt, type Shift } from './api'
+import { api, type Equipment, type EquipmentSchedule, type EquipmentStatus, type EquipmentToday, type DowntimeAt } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
+import { ShiftEditor, when } from './ShiftEditor'
 import { instantIn, number, parseQuantity } from './work'
 
 const STATUS: Record<EquipmentStatus, string> = { active: '쓰는 중', maintenance: '정비 중', inactive: '안 씀' }
 const BADGE: Record<EquipmentStatus, string> = { active: 'done', maintenance: 'paused', inactive: 'retired' }
-const DAYS = ['월', '화', '수', '목', '금', '토', '일']
 const DOWNTIME: Record<string, string> = { maintenance: '정비', breakdown: '고장', other: '그 밖' }
 
 /** The project's equipment, when each works, and when it is down. */
@@ -116,36 +116,27 @@ function EditEquipment({ projectId, equipment, onClose }: { projectId: string; e
   )
 }
 
-/** As the clock of the zone shows it: the project's where it is known, the browser's otherwise. */
-const when = (instant: string, timeZone?: string) => new Date(instant).toLocaleString('ko-KR', { timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-
 function Schedule({ equipment, onChanged }: { equipment: Equipment; onChanged: () => void }) {
   const [schedule, setSchedule] = useState<EquipmentSchedule | null>(null)
-  const [shifts, setShifts] = useState<(Shift & { key: string })[]>([])
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const id = equipment.equipmentId
 
-  const show = useCallback((next: EquipmentSchedule) => {
-    setSchedule(next)
-    setShifts((next.calendar?.shifts ?? []).map(({ shiftStart, shiftEnd, workDays }) => ({ key: crypto.randomUUID(), shiftStart, shiftEnd, workDays })))
-  }, [])
   useEffect(() => {
-    api.schedule(id).then(show, (problem: unknown) => setError(messageOf(problem)))
-  }, [id, show])
+    api.schedule(id).then(setSchedule, (problem: unknown) => setError(messageOf(problem)))
+  }, [id])
 
   async function run(action: () => Promise<EquipmentSchedule>, done: string) {
     setError(null)
     setNotice(null)
     try {
-      show(await action())
+      setSchedule(await action())
       setNotice(done)
       onChanged()
     } catch (problem) {
       setError(messageOf(problem))
     }
   }
-  const change = (key: string, next: Partial<Shift>) => setShifts((all) => all.map((one) => (one.key === key ? { ...one, ...next } : one)))
 
   function addDowntime(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -169,24 +160,8 @@ function Schedule({ equipment, onChanged }: { equipment: Equipment; onChanged: (
       {notice && <p role="status" className="notice">{notice}</p>}
       <h3>교대</h3>
       <p className="muted">{schedule.calendar ? `한 주에 ${number(schedule.calendar.weeklyHours)}시간입니다.` : '교대가 없어 하루 종일 쓰는 것으로 봅니다.'} 고치면 오늘부터 적용됩니다.</p>
-      {shifts.map((shift, index) => (
-        <fieldset key={shift.key} className="row">
-          <legend className="hidden">교대 {index + 1}</legend>
-          <label className="inline">시작<input type="time" value={shift.shiftStart} required onChange={(event) => change(shift.key, { shiftStart: event.target.value })} /></label>
-          <label className="inline">끝<input type="time" value={shift.shiftEnd} required onChange={(event) => change(shift.key, { shiftEnd: event.target.value })} /></label>
-          <div className="chips days" role="group" aria-label="일하는 요일">
-            {DAYS.map((day, number0) => {
-              const on = shift.workDays.includes(number0 + 1)
-              return <button key={day} type="button" aria-pressed={on} onClick={() => change(shift.key, { workDays: on ? shift.workDays.filter((one) => one !== number0 + 1) : [...shift.workDays, number0 + 1].sort() })}>{day}</button>
-            })}
-          </div>
-          <button type="button" aria-label={`교대 ${index + 1} 빼기`} onClick={() => setShifts((all) => all.filter((one) => one.key !== shift.key))}>빼기</button>
-        </fieldset>
-      ))}
-      <div className="row">
-        <button onClick={() => setShifts((all) => [...all, { key: crypto.randomUUID(), shiftStart: '09:00', shiftEnd: '18:00', workDays: [1, 2, 3, 4, 5] }])}>교대 더하기</button>
-        <button className="primary" onClick={() => void run(() => (shifts.length ? api.setCalendar(id, shifts.map(({ shiftStart, shiftEnd, workDays }) => ({ shiftStart, shiftEnd, workDays }))) : api.removeCalendar(id)), '교대를 저장했습니다.')}>교대 저장</button>
-      </div>
+      <ShiftEditor key={JSON.stringify(schedule.calendar?.shifts)} shifts={schedule.calendar?.shifts ?? []}
+        onSave={(shifts) => void run(() => (shifts.length ? api.setCalendar(id, shifts) : api.removeCalendar(id)), '교대를 저장했습니다.')} />
       <h3>정지</h3>
       <ul className="stack">
         {schedule.downtimes.map((one) => (

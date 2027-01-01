@@ -11,6 +11,7 @@ export default defineConfig({
   use: {
     // As the screens were built (docs/running.md).
     baseURL: `http://127.0.0.1:5174${process.env.MES_WEB_BASE || '/'}`,
+    actionTimeout: 10_000,
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
     trace: 'retain-on-failure',

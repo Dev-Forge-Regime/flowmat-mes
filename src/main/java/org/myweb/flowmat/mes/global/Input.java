@@ -60,6 +60,15 @@ public final class Input {
         return number;
     }
 
+    /** A number of either sign with at most 12 digits before the point and 6 after, or null when there is none. */
+    public static BigDecimal number(BigDecimal value, String label) {
+        if (value == null) {
+            return null;
+        }
+        notNegative(value.abs(), label);
+        return plain(value);
+    }
+
     /** The same number without trailing zeros and without an exponent, as it is shown. */
     public static BigDecimal plain(BigDecimal value) {
         if (value == null) {

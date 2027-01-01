@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { api, type Equipment, type Item, type Revision, type RevisionContent, type RevisionStatus, type Routing } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
-import { number } from './work'
+import { limitsOf, number, parseMeasured } from './work'
 
 const STATUS: Record<RevisionStatus, string> = { draft: '초안', approved: '승인', retired: '폐기' }
 
@@ -135,7 +135,10 @@ function AddItem({ projectId, onClose }: { projectId: string; onClose: () => voi
 type DraftStep = {
   key: string; stepName: string; workCenter: string; equipmentId: string | null; equipmentName: string | null
   setupMinutes: string; runMinutes: string; workCondition: string; materials: { key: string; itemId: string; quantity: string }[]
+  checks: DraftCheck[]
 }
+
+type DraftCheck = { key: string; checkName: string; measured: boolean; unit: string; lowerLimit: string; upperLimit: string; required: boolean }
 
 const newKey = () => crypto.randomUUID()
 
@@ -144,11 +147,33 @@ function draftSteps(revision: Revision): DraftStep[] {
     key: newKey(), stepName: step.stepName, workCenter: step.workCenter ?? '', equipmentId: step.equipmentId, equipmentName: step.equipmentName,
     setupMinutes: String(step.setupMinutes), runMinutes: String(step.runMinutes), workCondition: step.workCondition ?? '',
     materials: step.materials.map((one) => ({ key: newKey(), itemId: one.itemId, quantity: String(one.quantity) })),
+    checks: step.checks.map((one) => ({
+      key: newKey(), checkName: one.checkName, measured: one.measured, unit: one.unit ?? '', lowerLimit: String(one.lowerLimit ?? ''),
+      upperLimit: String(one.upperLimit ?? ''), required: one.required,
+    })),
   }))
 }
 
 /** A number as it was typed; what is no number goes as it is, and the server names the field it refuses. */
 const typed = (text: string) => (text.trim() === '' ? 0 : Number(text.replaceAll(',', '')))
+
+function CheckFields({ label, check, onChange, onRemove }: { label: string; check: DraftCheck; onChange: (next: Partial<DraftCheck>) => void; onRemove: () => void }) {
+  return (
+    <div className="row" role="group" aria-label={label}>
+      <input aria-label={`${label} 이름`} className="grow" placeholder="확인할 것" maxLength={200} required value={check.checkName} onChange={(event) => onChange({ checkName: event.target.value })} />
+      <label className="check"><input type="checkbox" checked={check.required} onChange={(event) => onChange({ required: event.target.checked })} /> 꼭 확인</label>
+      <label className="check"><input type="checkbox" checked={check.measured} onChange={(event) => onChange({ measured: event.target.checked })} /> 값을 잼</label>
+      {check.measured && (
+        <>
+          <input aria-label={`${label} 단위`} className="short" placeholder="단위" maxLength={30} value={check.unit} onChange={(event) => onChange({ unit: event.target.value })} />
+          <input aria-label={`${label} 아래 한계`} className="short" placeholder="아래 한계" value={check.lowerLimit} onChange={(event) => onChange({ lowerLimit: event.target.value })} />
+          <input aria-label={`${label} 위 한계`} className="short" placeholder="위 한계" value={check.upperLimit} onChange={(event) => onChange({ upperLimit: event.target.value })} />
+        </>
+      )}
+      <button type="button" aria-label={`${label} 빼기`} onClick={onRemove}>빼기</button>
+    </div>
+  )
+}
 
 function DraftEditor({ revision, items, equipment, onSaved, onDeleted }: {
   revision: Revision; items: Item[]; equipment: Equipment[]; onSaved: (saved: Revision, message: string) => void; onDeleted: () => void
@@ -185,12 +210,21 @@ function DraftEditor({ revision, items, equipment, onSaved, onDeleted }: {
   function content(): RevisionContent {
     const numbers = [base, ...steps.flatMap((one) => [one.setupMinutes, one.runMinutes, ...one.materials.map((line) => line.quantity)])]
     if (numbers.some((text) => Number.isNaN(typed(text)))) throw new Error('시간과 수량은 숫자로 적으세요.')
+    const limit = (text: string) => {
+      const value = text.trim() === '' ? null : parseMeasured(text)
+      if (text.trim() !== '' && value === null) throw new Error('확인의 한계는 숫자로 적으세요.')
+      return value
+    }
     return {
       expectedVersion: revision.version, baseQuantity: typed(base), effectiveFrom: from || null, effectiveTo: to || null, note: note || null,
       steps: steps.map((one) => ({
         stepName: one.stepName, workCenter: one.workCenter || null, equipmentId: one.equipmentId,
         setupMinutes: typed(one.setupMinutes), runMinutes: typed(one.runMinutes), workCondition: one.workCondition || null,
         materials: one.materials.map((line) => ({ itemId: line.itemId, quantity: typed(line.quantity) })),
+        checks: one.checks.map((check) => ({
+          checkName: check.checkName, measured: check.measured, required: check.required, unit: (check.measured && check.unit) || null,
+          lowerLimit: check.measured ? limit(check.lowerLimit) : null, upperLimit: check.measured ? limit(check.upperLimit) : null,
+        })),
       })),
     }
   }
@@ -237,7 +271,13 @@ function DraftEditor({ revision, items, equipment, onSaved, onDeleted }: {
                   <button type="button" aria-label={`${index + 1}단계 자재 ${lineIndex + 1} 빼기`} onClick={() => change(step.key, { materials: step.materials.filter((one) => one.key !== line.key) })}>빼기</button>
                 </div>
               ))}
+              {step.checks.map((check, checkIndex) => (
+                <CheckFields key={check.key} label={`${index + 1}단계 확인 ${checkIndex + 1}`} check={check}
+                  onChange={(next) => change(step.key, { checks: step.checks.map((one) => (one.key === check.key ? { ...one, ...next } : one)) })}
+                  onRemove={() => change(step.key, { checks: step.checks.filter((one) => one.key !== check.key) })} />
+              ))}
               <div className="row">
+                <button type="button" onClick={() => change(step.key, { checks: [...step.checks, { key: newKey(), checkName: '', measured: false, unit: '', lowerLimit: '', upperLimit: '', required: true }] })}>확인 더하기</button>
                 <button type="button" disabled={materials.length === 0} onClick={() => change(step.key, { materials: [...step.materials, { key: newKey(), itemId: materials[0]!.itemId, quantity: '1' }] })}>자재 더하기</button>
                 <button type="button" disabled={index === 0} aria-label={`${index + 1}단계 위로`} onClick={() => move(index, -1)}>위로</button>
                 <button type="button" disabled={index === steps.length - 1} aria-label={`${index + 1}단계 아래로`} onClick={() => move(index, 1)}>아래로</button>
@@ -247,7 +287,7 @@ function DraftEditor({ revision, items, equipment, onSaved, onDeleted }: {
           </li>
         ))}
       </ol>
-      <button type="button" onClick={() => setSteps((all) => [...all, { key: newKey(), stepName: '', workCenter: all.at(-1)?.workCenter ?? '', equipmentId: null, equipmentName: null, setupMinutes: '0', runMinutes: '0', workCondition: '', materials: [] }])}>단계 더하기</button>
+      <button type="button" onClick={() => setSteps((all) => [...all, { key: newKey(), stepName: '', workCenter: all.at(-1)?.workCenter ?? '', equipmentId: null, equipmentName: null, setupMinutes: '0', runMinutes: '0', workCondition: '', materials: [], checks: [] }])}>단계 더하기</button>
       <label className="check"><input type="checkbox" checked={endEarlier} onChange={(event) => setEndEarlier(event.target.checked)} /> 승인할 때 겹치는 앞 판을 이 판이 시작하기 전날에 끝냄</label>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="row">
@@ -303,6 +343,7 @@ function RevisionView({ revision, onRetired }: { revision: Revision; onRetired: 
             <h2>{index + 1}. {step.stepName}</h2>
             <p>{[step.workCenter, step.equipmentName].filter(Boolean).join(' · ')} · 준비 {number(step.setupMinutes)}분 · 작업 {number(step.runMinutes)}분</p>
             {step.workCondition && <p>작업 조건: {step.workCondition}</p>}
+            {step.checks.length > 0 && <p>확인: {step.checks.map((one) => [one.checkName, limitsOf(one), !one.required && '(선택)'].filter(Boolean).join(' ')).join(', ')}</p>}
             {step.materials.length > 0 && <p>자재: {step.materials.map((one) => `${one.itemName} ${number(one.quantity)} ${one.unitCode}`).join(', ')}</p>}
           </li>
         ))}

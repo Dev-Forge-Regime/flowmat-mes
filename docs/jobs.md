@@ -17,6 +17,19 @@ A job is one item to make on a day, by the routing revision approved for that da
 | JB11 | Reasons are switched off, never removed. Editors keep the list | 403 |
 | JB12 | A pause lasts from its press to the step's next `start` or `finish`, or until the job is cancelled, nights and breaks included. It counts on the day it began | |
 
+### Checks
+
+A routing step can list what to check while working on it. They belong to the revision, so an approved one never changes.
+
+| # | Rule | Otherwise |
+|---|---|---|
+| CK1 | A check is a question (right or not) or a measured value with a unit and limits. A limit itself is still right | 400 |
+| CK2 | Required checks without a result block `finish`, and the refusal names them | 409 |
+| CK3 | The limits decide; only where there are none does the operator say whether it is right | 400 |
+| CK4 | **A result that is wrong is recorded and does not block finishing**, as in FlowMat. It shows on the foreman's board. Blocking would teach people to write a number that fits | |
+| CK5 | Checking again adds a result; the last one counts and the earlier ones stay. Until the step is done, also before it starts | 409 |
+| CK6 | Every result carries a `requestId` and counts once, as presses do | 409 when the content differs |
+
 Presses are kept in `job_step_event` and never changed. Changes to one job are serialized by a lock on its row.
 
 **A press whose answer is lost** is kept in the browser with the id of the person who pressed, and sent again on request. The service records whoever is signed in when it arrives, at the time it arrives. So if someone else is signed in by then, the screen names the first person and asks before sending, and the record goes under the second.
@@ -33,9 +46,10 @@ Presses are kept in `job_step_event` and never changed. Changes to one job are s
 | POST | `/api/jobs` | Create: `requestId`, `projectId`, `itemId`, `targetQuantity`, `workDate`, `note` |
 | POST | `/api/jobs/{jobId}/cancel` | Cancel: `reason` |
 | POST | `/api/job-steps/{jobStepId}/events` | Press: `requestId`, `kind`, `goodQuantity`, `defectQuantity`, `reasonId` |
+| POST | `/api/job-steps/{jobStepId}/checks` | Result of a check: `requestId`, `checkId`, `value` or `passed`, `note` |
 | GET, PUT | `/api/reasons` | List (`projectId`); add or switch one: `projectId`, `kind` (`pause`, `defect`), `name`, `active` |
 | GET | `/api/reasons/totals?projectId=&from=&to=` | Minutes paused and defective quantity by reason, largest first; the last 7 days by default |
 
 ## Not decided
 
-Required checks before finishing, and who is working on a shared terminal come later in the [order of work](benchmark.md#order-of-work).
+What follows from a wrong result (a defect, a nonconformity, holding a LOT) comes with the rest of M3. Who is working on a shared terminal comes later in the [order of work](benchmark.md#order-of-work).

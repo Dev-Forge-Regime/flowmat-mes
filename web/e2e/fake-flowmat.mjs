@@ -34,7 +34,7 @@ createServer((request, response) => {
   if (/^\/api\/projects\/[^/]+$/.test(url.pathname)) return answer(200, { projectId: project, timeZone: 'Asia/Seoul' })
   if (url.pathname === '/api/holidays') return answer(200, [])
   if (/^\/api\/projects\/[^/]+\/edition$/.test(url.pathname)) return answer(200, { erp: true, mes: true, flow: true })
-  if (url.pathname === '/api/project-members') return answer(200, Object.entries(roles).map(([userId, projectRole]) => ({ userId, projectRole })))
+  if (url.pathname === '/api/project-members') return answer(200, Object.entries(roles).map(([userId, projectRole]) => ({ userId, projectRole, userName: userId === 'kim' ? '김공장' : null })))
   if (url.pathname === '/api/units') return answer(200, [{ unitId: 'u1', unitCode: 'EA' }])
   if (url.pathname === '/api/items') {
     return answer(200, [{ itemId: `bolt-${project}`, itemCode: 'M-1', itemName: '볼트', unitId: 'u1', itemStatus: 'active', lotManageYn: 'N' }])
