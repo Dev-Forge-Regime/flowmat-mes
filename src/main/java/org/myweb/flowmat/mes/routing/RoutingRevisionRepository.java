@@ -1,0 +1,18 @@
+package org.myweb.flowmat.mes.routing;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+public interface RoutingRevisionRepository extends JpaRepository<RoutingRevision, String> {
+
+    List<RoutingRevision> findAllByRoutingIdOrderByRevisionNoDesc(String routingId);
+
+    List<RoutingRevision> findAllByRoutingIdInOrderByRevisionNoDesc(Collection<String> routingIds);
+
+    /** Only the id, so the row itself is read after the routing's lock is held. */
+    @Query("select r.routingId from RoutingRevision r where r.routingRevisionId = :revisionId")
+    Optional<String> findRoutingId(String revisionId);
+}

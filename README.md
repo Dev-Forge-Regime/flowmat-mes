@@ -4,3 +4,6 @@
 
 - [Benchmark and order of work](docs/benchmark.md)
 - [Contributing](CONTRIBUTING.md)
+- [ADR-001: standalone service and routings](docs/adr/ADR-001-standalone-service-and-routing.md)
+- [Routing rules and API](docs/routing.md)
+- [Running and testing](docs/running.md)
