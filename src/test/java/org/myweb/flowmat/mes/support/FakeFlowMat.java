@@ -10,8 +10,12 @@ import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.identity.flowmat.CallerToken;
 import org.myweb.flowmat.mes.item.ItemSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** FlowMat in memory: the bearer token is the user's id, and refusals are FlowMat's (401, 404, 403). */
+/**
+ * FlowMat in memory: the bearer token is the user's id, and refusals are FlowMat's (401, 404, 403). Asking it inside a transaction
+ * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock.
+ */
 public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
     private final Map<String, Map<String, String>> members = new ConcurrentHashMap<>();
     private final Map<String, List<SourceItem>> items = new ConcurrentHashMap<>();
@@ -26,6 +30,7 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
 
     @Override
     public String requireUserId() {
+        requireNoTransaction();
         return CallerToken.current().map(header -> header.substring(7).trim())
             .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
     }
@@ -47,7 +52,14 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
 
     @Override
     public List<SourceItem> items(String projectId) {
+        requireNoTransaction();
         return items.getOrDefault(projectId, List.of());
+    }
+
+    private static void requireNoTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("FlowMat was asked inside a transaction.");
+        }
     }
 
     private void require(String projectId, Set<String> allowed) {

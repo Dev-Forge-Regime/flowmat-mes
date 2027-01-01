@@ -32,14 +32,17 @@ import org.myweb.flowmat.mes.routing.dto.RoutingCreateRequest;
 import org.myweb.flowmat.mes.routing.dto.RoutingResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Routings and their revisions (docs/routing.md). The rules are those of FlowMat's BOM revisions: a draft is edited, an approved
  * revision is fixed, and an item's approved revisions never cover the same day.
+ *
+ * <p>Access may be asked over the network, so it is asked before the transaction: a slow answer then holds no connection and no
+ * lock. What is asked about, the project of a routing, never changes.
  */
 @Service
-@Transactional
 public class RoutingService {
     private static final int MAX_STEPS = 100;
     private static final int MAX_MATERIALS = 100;
@@ -53,10 +56,13 @@ public class RoutingService {
     private final SignIn signIn;
     private final IdGenerator ids;
     private final ZoneId zone;
+    private final TransactionTemplate reading;
+    private final TransactionTemplate writing;
 
     public RoutingService(RoutingRepository routings, RoutingRevisionRepository revisions, RoutingStepRepository steps,
                           RoutingStepMaterialRepository materials, ItemRepository items, ProjectAccess access, SignIn signIn,
-                          IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone) {
+                          IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone,
+                          PlatformTransactionManager transactions) {
         this.routings = routings;
         this.revisions = revisions;
         this.steps = steps;
@@ -66,157 +72,185 @@ public class RoutingService {
         this.signIn = signIn;
         this.ids = ids;
         this.zone = zone;
+        this.reading = new TransactionTemplate(transactions);
+        this.reading.setReadOnly(true);
+        this.writing = new TransactionTemplate(transactions);
     }
 
     /** The project's routings by item code. */
-    @Transactional(readOnly = true)
     public List<RoutingResponse> list(String projectId) {
         access.requireRead(projectId);
-        List<Routing> all = routings.findAllByProjectId(projectId);
-        Map<String, Item> byId = itemsById(all.stream().map(Routing::getItemId).toList());
-        Map<String, List<RoutingRevision>> byRouting = revisions
-            .findAllByRoutingIdInOrderByRevisionNoDesc(all.stream().map(Routing::getRoutingId).toList()).stream()
-            .collect(Collectors.groupingBy(RoutingRevision::getRoutingId));
-        return all.stream().map(one -> response(one, byId.get(one.getItemId()), byRouting.getOrDefault(one.getRoutingId(), List.of())))
-            .sorted(Comparator.comparing(RoutingResponse::itemCode)).toList();
+        return reading.execute(status -> {
+            List<Routing> all = routings.findAllByProjectId(projectId);
+            Map<String, Item> byId = itemsById(all.stream().map(Routing::getItemId).toList());
+            Map<String, List<RoutingRevision>> byRouting = revisions
+                .findAllByRoutingIdInOrderByRevisionNoDesc(all.stream().map(Routing::getRoutingId).toList()).stream()
+                .collect(Collectors.groupingBy(RoutingRevision::getRoutingId));
+            return all.stream().map(one -> response(one, byId.get(one.getItemId()), byRouting.getOrDefault(one.getRoutingId(), List.of())))
+                .sorted(Comparator.comparing(RoutingResponse::itemCode)).toList();
+        });
     }
 
-    @Transactional(readOnly = true)
     public RoutingResponse get(String routingId) {
-        Routing routing = routings.findById(routingId).orElseThrow(RoutingService::notFound);
-        access.requireRead(routing.getProjectId());
-        return response(routing);
+        access.requireRead(routings.findById(routingId).orElseThrow(RoutingService::notFound).getProjectId());
+        return reading.execute(status -> {
+            Routing routing = routings.findById(routingId).orElseThrow(RoutingService::notFound);
+            return response(routing);
+        });
     }
 
     /** An item's routing, with an empty first draft. */
     public RoutingResponse create(RoutingCreateRequest request) {
         String project = Input.required(request.projectId(), "프로젝트", 50);
         access.requireWrite(project);
-        Item item = items.findById(Input.required(request.itemId(), "품목", 50)).filter(one -> project.equals(one.getProjectId()))
-            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "품목을 찾을 수 없습니다."));
-        if (routings.findByProjectIdAndItemId(project, item.getItemId()).isPresent()) {
-            throw new BusinessException(ErrorCode.CONFLICT, item.getItemCode() + "의 공정 순서가 이미 있습니다.");
-        }
-        Routing routing = new Routing();
-        routing.setRoutingId(ids.generate());
-        routing.setProjectId(project);
-        routing.setItemId(item.getItemId());
-        routing.setCreatedBy(signIn.requireUserId());
-        routing.setCreatedAt(OffsetDateTime.now());
-        // The row that is saved is the returned one, and the draft's number is counted on it.
-        Routing saved = routings.saveAndFlush(routing);
-        newDraft(saved);
-        return response(saved);
+        String actor = signIn.requireUserId();
+        return writing.execute(status -> {
+            Item item = items.findById(Input.required(request.itemId(), "품목", 50)).filter(one -> project.equals(one.getProjectId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "품목을 찾을 수 없습니다."));
+            if (routings.findByProjectIdAndItemId(project, item.getItemId()).isPresent()) {
+                throw new BusinessException(ErrorCode.CONFLICT, item.getItemCode() + "의 공정 순서가 이미 있습니다.");
+            }
+            Routing routing = new Routing();
+            routing.setRoutingId(ids.generate());
+            routing.setProjectId(project);
+            routing.setItemId(item.getItemId());
+            routing.setCreatedBy(actor);
+            routing.setCreatedAt(OffsetDateTime.now());
+            // The row that is saved is the returned one, and the draft's number is counted on it.
+            Routing saved = routings.saveAndFlush(routing);
+            newDraft(saved, actor);
+            return response(saved);
+        });
     }
 
     /** A new draft after the last revision, copied from another one or empty. A routing has one draft at a time. */
     public RevisionResponse createRevision(String routingId, RevisionCreateRequest request) {
-        Routing routing = routings.lock(routingId).orElseThrow(RoutingService::notFound);
-        access.requireWrite(routing.getProjectId());
-        List<RoutingRevision> existing = revisions.findAllByRoutingIdOrderByRevisionNoDesc(routingId);
-        existing.stream().filter(one -> one.getRevisionStatus() == RoutingStatus.DRAFT).findFirst().ifPresent(draft -> {
-            throw new BusinessException(ErrorCode.CONFLICT, draft.getRevisionNo() + "판 초안이 이미 있습니다. 그것을 고치거나 지우세요.");
+        access.requireWrite(routings.findById(routingId).orElseThrow(RoutingService::notFound).getProjectId());
+        String actor = signIn.requireUserId();
+        return writing.execute(status -> {
+            Routing routing = routings.lock(routingId).orElseThrow(RoutingService::notFound);
+            List<RoutingRevision> existing = revisions.findAllByRoutingIdOrderByRevisionNoDesc(routingId);
+            existing.stream().filter(one -> one.getRevisionStatus() == RoutingStatus.DRAFT).findFirst().ifPresent(draft -> {
+                throw new BusinessException(ErrorCode.CONFLICT, draft.getRevisionNo() + "판 초안이 이미 있습니다. 그것을 고치거나 지우세요.");
+            });
+            RoutingRevision from = null;
+            if (request != null && request.copyFromRevisionId() != null) {
+                from = existing.stream().filter(one -> one.getRoutingRevisionId().equals(request.copyFromRevisionId())).findFirst()
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "베낄 판을 찾을 수 없습니다."));
+            }
+            RoutingRevision draft = newDraft(routing, actor);
+            if (from != null) {
+                draft.setBaseQuantity(from.getBaseQuantity());
+                copySteps(from, draft);
+            }
+            return response(routing, draft);
         });
-        RoutingRevision from = null;
-        if (request != null && request.copyFromRevisionId() != null) {
-            from = existing.stream().filter(one -> one.getRoutingRevisionId().equals(request.copyFromRevisionId())).findFirst()
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "베낄 판을 찾을 수 없습니다."));
-        }
-        RoutingRevision draft = newDraft(routing);
-        if (from != null) {
-            draft.setBaseQuantity(from.getBaseQuantity());
-            copySteps(from, draft);
-        }
-        return response(routing, draft);
     }
 
-    @Transactional(readOnly = true)
     public RevisionResponse getRevision(String revisionId) {
-        RoutingRevision revision = revisions.findById(revisionId).orElseThrow(RoutingService::notFound);
-        Routing routing = routings.findById(revision.getRoutingId()).orElseThrow(RoutingService::notFound);
-        access.requireRead(routing.getProjectId());
-        return response(routing, revision);
+        access.requireRead(projectOf(revisionId));
+        return reading.execute(status -> {
+            RoutingRevision revision = revisions.findById(revisionId).orElseThrow(RoutingService::notFound);
+            Routing routing = routings.findById(revision.getRoutingId()).orElseThrow(RoutingService::notFound);
+            return response(routing, revision);
+        });
     }
 
     /** The approved revision of the item in force on the day, today when none is given. */
-    @Transactional(readOnly = true)
     public RevisionResponse effective(String projectId, String itemId, LocalDate on) {
         access.requireRead(projectId);
-        LocalDate day = on == null ? LocalDate.now(zone) : on;
-        Routing routing = routings.findByProjectIdAndItemId(projectId, itemId).orElseThrow(() -> noneInForce(day));
-        return revisions.findAllByRoutingIdOrderByRevisionNoDesc(routing.getRoutingId()).stream()
-            .filter(one -> one.getRevisionStatus() == RoutingStatus.APPROVED && one.covers(day)).findFirst()
-            .map(one -> response(routing, one)).orElseThrow(() -> noneInForce(day));
+        return reading.execute(status -> {
+            LocalDate day = on == null ? LocalDate.now(zone) : on;
+            Routing routing = routings.findByProjectIdAndItemId(projectId, itemId).orElseThrow(() -> noneInForce(day));
+            return revisions.findAllByRoutingIdOrderByRevisionNoDesc(routing.getRoutingId()).stream()
+                .filter(one -> one.getRevisionStatus() == RoutingStatus.APPROVED && one.covers(day)).findFirst()
+                .map(one -> response(routing, one)).orElseThrow(() -> noneInForce(day));
+        });
     }
 
     /** Replaces a draft's content. */
     public RevisionResponse save(String revisionId, RevisionSaveRequest request) {
-        Locked locked = lock(revisionId);
-        access.requireWrite(locked.routing.getProjectId());
-        RoutingRevision draft = locked.revision;
-        requireVersion(draft, request.expectedVersion());
-        requireDraft(draft);
-        if (request.effectiveFrom() != null && request.effectiveTo() != null && request.effectiveTo().isBefore(request.effectiveFrom())) {
-            throw Input.bad("끝나는 날이 시작하는 날보다 빠릅니다.");
-        }
-        draft.setBaseQuantity(Input.positive(request.baseQuantity(), "기준 수량"));
-        draft.setEffectiveFrom(request.effectiveFrom());
-        draft.setEffectiveTo(request.effectiveTo());
-        draft.setNote(Input.optional(request.note(), "메모", 1000));
-        replaceSteps(locked.routing, draft, request.steps() == null ? List.of() : request.steps());
-        touch(draft);
-        return response(locked.routing, draft);
+        access.requireWrite(projectOf(revisionId));
+        String actor = signIn.requireUserId();
+        return writing.execute(status -> {
+            Locked locked = lock(revisionId);
+            RoutingRevision draft = locked.revision;
+            requireVersion(draft, request.expectedVersion());
+            requireDraft(draft);
+            if (request.effectiveFrom() != null && request.effectiveTo() != null && request.effectiveTo().isBefore(request.effectiveFrom())) {
+                throw Input.bad("끝나는 날이 시작하는 날보다 빠릅니다.");
+            }
+            draft.setBaseQuantity(Input.positive(request.baseQuantity(), "기준 수량"));
+            draft.setEffectiveFrom(request.effectiveFrom());
+            draft.setEffectiveTo(request.effectiveTo());
+            draft.setNote(Input.optional(request.note(), "메모", 1000));
+            replaceSteps(locked.routing, draft, request.steps() == null ? List.of() : request.steps());
+            touch(draft, actor);
+            return response(locked.routing, draft);
+        });
     }
 
     /** Removes a draft. Approved revisions are retired instead, so what was made by them can still be read. */
     public void delete(String revisionId, Long expectedVersion) {
-        Locked locked = lock(revisionId);
-        access.requireWrite(locked.routing.getProjectId());
-        requireVersion(locked.revision, expectedVersion);
-        requireDraft(locked.revision);
-        revisions.delete(locked.revision);
+        access.requireWrite(projectOf(revisionId));
+        writing.executeWithoutResult(status -> {
+            Locked locked = lock(revisionId);
+            requireVersion(locked.revision, expectedVersion);
+            requireDraft(locked.revision);
+            revisions.delete(locked.revision);
+        });
     }
 
     /** The project's owner approves, as with BOMs. Every problem is reported at once. */
     public RevisionResponse approve(String revisionId, RevisionApproveRequest request) {
-        Locked locked = lock(revisionId);
-        access.requireOwner(locked.routing.getProjectId());
-        RoutingRevision draft = locked.revision;
-        requireVersion(draft, request.expectedVersion());
-        requireDraft(draft);
-        List<String> problems = problems(locked.routing, draft);
-        if (!problems.isEmpty()) {
-            throw Input.bad("승인할 수 없습니다. " + String.join(" ", problems));
-        }
-        List<RoutingRevision> overlapping = revisions.findAllByRoutingIdOrderByRevisionNoDesc(draft.getRoutingId()).stream()
-            .filter(one -> one.getRevisionStatus() == RoutingStatus.APPROVED && one.overlaps(draft)).toList();
-        if (!overlapping.isEmpty() && !request.endEarlier()) {
-            throw new BusinessException(ErrorCode.CONFLICT, "승인된 " + label(overlapping) + "과(와) 기간이 겹칩니다."
-                + " 앞 판을 끝내고 승인하거나 이 판의 기간을 바꾸세요.");
-        }
-        overlapping.forEach(one -> endBefore(one, draft));
-        draft.setRevisionStatus(RoutingStatus.APPROVED);
-        draft.setApprovedBy(signIn.requireUserId());
-        draft.setApprovedAt(OffsetDateTime.now());
-        touch(draft);
-        return response(locked.routing, draft);
+        access.requireOwner(projectOf(revisionId));
+        String actor = signIn.requireUserId();
+        return writing.execute(status -> {
+            Locked locked = lock(revisionId);
+            RoutingRevision draft = locked.revision;
+            requireVersion(draft, request.expectedVersion());
+            requireDraft(draft);
+            List<String> problems = problems(locked.routing, draft);
+            if (!problems.isEmpty()) {
+                throw Input.bad("승인할 수 없습니다. " + String.join(" ", problems));
+            }
+            List<RoutingRevision> overlapping = revisions.findAllByRoutingIdOrderByRevisionNoDesc(draft.getRoutingId()).stream()
+                .filter(one -> one.getRevisionStatus() == RoutingStatus.APPROVED && one.overlaps(draft)).toList();
+            if (!overlapping.isEmpty() && !request.endEarlier()) {
+                throw new BusinessException(ErrorCode.CONFLICT, "승인된 " + label(overlapping) + "과(와) 기간이 겹칩니다."
+                    + " 앞 판을 끝내고 승인하거나 이 판의 기간을 바꾸세요.");
+            }
+            overlapping.forEach(one -> endBefore(one, draft, actor));
+            draft.setRevisionStatus(RoutingStatus.APPROVED);
+            draft.setApprovedBy(actor);
+            draft.setApprovedAt(OffsetDateTime.now());
+            touch(draft, actor);
+            return response(locked.routing, draft);
+        });
     }
 
     /** Takes an approved revision out of use. Work that already follows it keeps it. */
     public RevisionResponse retire(String revisionId, RevisionRetireRequest request) {
-        Locked locked = lock(revisionId);
-        access.requireOwner(locked.routing.getProjectId());
-        RoutingRevision revision = locked.revision;
-        requireVersion(revision, request.expectedVersion());
-        if (revision.getRevisionStatus() != RoutingStatus.APPROVED) {
-            throw new BusinessException(ErrorCode.CONFLICT, "승인된 판만 폐기할 수 있습니다.");
-        }
-        revision.setRetireReason(Input.required(request.reason(), "폐기하는 까닭", 500));
-        revision.setRevisionStatus(RoutingStatus.RETIRED);
-        revision.setRetiredBy(signIn.requireUserId());
-        revision.setRetiredAt(OffsetDateTime.now());
-        touch(revision);
-        return response(locked.routing, revision);
+        access.requireOwner(projectOf(revisionId));
+        String actor = signIn.requireUserId();
+        return writing.execute(status -> {
+            Locked locked = lock(revisionId);
+            RoutingRevision revision = locked.revision;
+            requireVersion(revision, request.expectedVersion());
+            if (revision.getRevisionStatus() != RoutingStatus.APPROVED) {
+                throw new BusinessException(ErrorCode.CONFLICT, "승인된 판만 폐기할 수 있습니다.");
+            }
+            revision.setRetireReason(Input.required(request.reason(), "폐기하는 까닭", 500));
+            revision.setRevisionStatus(RoutingStatus.RETIRED);
+            revision.setRetiredBy(actor);
+            revision.setRetiredAt(OffsetDateTime.now());
+            touch(revision, actor);
+            return response(locked.routing, revision);
+        });
+    }
+
+    private String projectOf(String revisionId) {
+        return revisions.findProjectId(revisionId).orElseThrow(RoutingService::notFound);
     }
 
     private record Locked(Routing routing, RoutingRevision revision) {
@@ -241,7 +275,7 @@ public class RoutingService {
         }
     }
 
-    private RoutingRevision newDraft(Routing routing) {
+    private RoutingRevision newDraft(Routing routing, String actor) {
         routing.setLastRevisionNo(routing.getLastRevisionNo() + 1);
         RoutingRevision draft = new RoutingRevision();
         draft.setRoutingRevisionId(ids.generate());
@@ -249,7 +283,7 @@ public class RoutingService {
         draft.setRevisionNo(routing.getLastRevisionNo());
         draft.setRevisionStatus(RoutingStatus.DRAFT);
         draft.setBaseQuantity(BigDecimal.ONE);
-        draft.setCreatedBy(signIn.requireUserId());
+        draft.setCreatedBy(actor);
         draft.setCreatedAt(OffsetDateTime.now());
         return revisions.saveAndFlush(draft);
     }
@@ -365,7 +399,7 @@ public class RoutingService {
     }
 
     /** Ends an approved revision on the day before the new one starts; refuses when that is not a clean hand-over. */
-    private void endBefore(RoutingRevision earlier, RoutingRevision next) {
+    private void endBefore(RoutingRevision earlier, RoutingRevision next, String actor) {
         LocalDate from = next.getEffectiveFrom();
         boolean startsBefore = from != null && (earlier.getEffectiveFrom() == null || earlier.getEffectiveFrom().isBefore(from));
         boolean endsWithin = next.getEffectiveTo() == null
@@ -375,16 +409,16 @@ public class RoutingService {
                 : "승인된 " + label(List.of(earlier)) + "은(는) " + from + " 전날에 끝낼 수 없습니다. 이 판의 기간을 바꾸세요.");
         }
         earlier.setEffectiveTo(from.minusDays(1));
-        touch(earlier);
+        touch(earlier, actor);
     }
 
     private static String label(List<RoutingRevision> some) {
         return some.stream().map(one -> one.getRevisionNo() + "판(" + one.period() + ")").collect(Collectors.joining(", "));
     }
 
-    private void touch(RoutingRevision revision) {
+    private void touch(RoutingRevision revision, String actor) {
         revision.setVersion(revision.getVersion() + 1);
-        revision.setUpdatedBy(signIn.requireUserId());
+        revision.setUpdatedBy(actor);
         revision.setUpdatedAt(OffsetDateTime.now());
         revisions.saveAndFlush(revision);
     }
