@@ -109,6 +109,9 @@ public class ItemService {
                 problem = "같은 코드의 품목이 이미 있습니다.";
             }
             Item item = byId.get(one.itemId());
+            if (problem == null && item == null && items.existsById(one.itemId())) {
+                problem = "다른 프로젝트의 품목입니다.";
+            }
             if (problem != null) {
                 skipped.add((one.itemCode().isBlank() ? one.itemId() : one.itemCode()) + ": " + problem);
                 byId.remove(one.itemId());

@@ -74,4 +74,16 @@ class ItemIntegrationTest extends IntegrationTestSupport {
 
         assertThat(put("lee", "/api/items/" + project + "-1", body("FM-1", "여기서 고침", 1)).message()).contains("FlowMat에서 고치세요");
     }
+
+    @Test
+    void copyingNeverTakesAnotherProjectsItem() {
+        String first = project;
+        flowMat.items(first, new SourceItem(first + "-1", "FM-1", "볼트", "EA", false, true));
+        post("lee", "/api/items/copy?projectId=" + first, null);
+        String second = first.substring(1) + "b";
+        flowMat.member(second, "lee", "editor");
+        flowMat.items(second, new SourceItem(first + "-1", "FM-1", "볼트", "EA", false, true));
+        assertThat(post("lee", "/api/items/copy?projectId=" + second, null).data().path("skipped").get(0).asString()).contains("다른 프로젝트");
+        assertThat(get("lee", "/api/items?projectId=" + first).data()).hasSize(1);
+    }
 }
