@@ -168,7 +168,7 @@ function Schedule({ equipment, onChanged }: { equipment: Equipment; onChanged: (
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       <h3>교대</h3>
-      <p className="muted">{schedule.calendar ? `한 주에 ${number(schedule.calendar.weeklyHours)}시간` : '교대가 없어 하루 종일 쓰는 것으로 봅니다.'} 고치면 오늘부터 적용됩니다.</p>
+      <p className="muted">{schedule.calendar ? `한 주에 ${number(schedule.calendar.weeklyHours)}시간입니다.` : '교대가 없어 하루 종일 쓰는 것으로 봅니다.'} 고치면 오늘부터 적용됩니다.</p>
       {shifts.map((shift, index) => (
         <fieldset key={shift.key} className="row">
           <legend className="hidden">교대 {index + 1}</legend>
