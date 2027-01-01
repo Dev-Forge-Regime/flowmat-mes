@@ -51,8 +51,8 @@ export function OperatorPage({ projectId }: { projectId: string }) {
 
   return (
     <div className={task ? 'operator has-task' : 'operator'}>
+      <h1>오늘의 작업</h1>
       <section className="task-list" aria-label="오늘의 작업">
-        <h1>오늘의 작업</h1>
         <div className="chips" role="group" aria-label="작업장">
           {['', ...shownCenters].map((name) => (
             <button key={name} aria-pressed={workCenter === name} onClick={() => setWorkCenter(name)}>{name || '모두'}</button>
