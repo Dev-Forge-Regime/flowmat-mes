@@ -129,3 +129,4 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 .inline input { width: auto; }
 h3, h4 { margin: 0; font-size: 1rem; }
 details > button { margin-top: 10px; }
+.failed { display: grid; gap: 6px; margin-top: 10px; }

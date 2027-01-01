@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react'
-import { api, type Job, type Press } from './api'
+import { api, type CheckResult, type Job, type Press } from './api'
 import { ApiError } from './session'
 
 /** A press with no answer yet, who pressed, and what it was, in words, for the person who sends it again. */
-export type Unsent = { stepId: string; press: Press; label: string; userId: string }
+export type Unsent = { stepId: string; press: Press | CheckResult; label: string; userId: string }
 
 const key = (projectId: string) => `mes.unsent.${projectId}`
 
@@ -34,7 +34,7 @@ export function useUnsent(projectId: string) {
     const keep = (all: Unsent[]) => localStorage.setItem(key(projectId), JSON.stringify(all))
     if (!stored(projectId).some((other) => other.press.requestId === one.press.requestId)) keep([...stored(projectId), one])
     try {
-      const job = await api.press(one.stepId, one.press)
+      const job = await ('checkId' in one.press ? api.check(one.stepId, one.press) : api.press(one.stepId, one.press))
       keep(without(stored(projectId)))
       return job
     } catch (error) {

@@ -49,11 +49,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class RoutingService {
     private static final int MAX_STEPS = 100;
     private static final int MAX_MATERIALS = 100;
+    private static final int MAX_CHECKS = 20;
 
     private final RoutingRepository routings;
     private final RoutingRevisionRepository revisions;
     private final RoutingStepRepository steps;
     private final RoutingStepMaterialRepository materials;
+    private final RoutingStepCheckRepository checks;
     private final ItemRepository items;
     private final EquipmentRepository equipment;
     private final ProjectAccess access;
@@ -64,7 +66,7 @@ public class RoutingService {
     private final TransactionTemplate writing;
 
     public RoutingService(RoutingRepository routings, RoutingRevisionRepository revisions, RoutingStepRepository steps,
-                          RoutingStepMaterialRepository materials, ItemRepository items, EquipmentRepository equipment,
+                          RoutingStepMaterialRepository materials, RoutingStepCheckRepository checks, ItemRepository items, EquipmentRepository equipment,
                           ProjectAccess access, SignIn signIn,
                           IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone,
                           PlatformTransactionManager transactions) {
@@ -72,6 +74,7 @@ public class RoutingService {
         this.revisions = revisions;
         this.steps = steps;
         this.materials = materials;
+        this.checks = checks;
         this.items = items;
         this.equipment = equipment;
         this.access = access;
@@ -297,6 +300,7 @@ public class RoutingService {
     private void copySteps(RoutingRevision from, RoutingRevision to) {
         List<RoutingStep> source = steps.findAllByRoutingRevisionIdOrderByStepNo(from.getRoutingRevisionId());
         Map<String, List<RoutingStepMaterial>> lines = materialsOf(source);
+        Map<String, List<RoutingStepCheck>> looks = checksOf(source);
         for (RoutingStep one : source) {
             RoutingStep step = new RoutingStep();
             step.setRoutingStepId(ids.generate());
@@ -313,8 +317,13 @@ public class RoutingService {
             for (RoutingStepMaterial line : lines.getOrDefault(one.getRoutingStepId(), List.of())) {
                 material(step, line.getLineNo(), line.getItemId(), line.getQuantity());
             }
+            for (RoutingStepCheck look : looks.getOrDefault(one.getRoutingStepId(), List.of())) {
+                check(step, look.getCheckNo(), look.getCheckName(), look.isMeasured(), look.getUnit(), look.getLowerLimit(),
+                    look.getUpperLimit(), look.isRequired());
+            }
         }
         materials.flush();
+        checks.flush();
     }
 
     private void replaceSteps(Routing routing, RoutingRevision draft, List<RevisionSaveRequest.Step> requested) {
@@ -346,8 +355,54 @@ public class RoutingService {
             step.setWorkCondition(Input.optional(one.workCondition(), at + "작업 조건", 1000));
             steps.save(step);
             saveMaterials(routing, step, at, one.materials() == null ? List.of() : one.materials(), known);
+            saveChecks(step, at, one.checks() == null ? List.of() : one.checks());
         }
         materials.flush();
+        checks.flush();
+    }
+
+    private void saveChecks(RoutingStep step, String at, List<RevisionSaveRequest.Check> requested) {
+        if (requested.size() > MAX_CHECKS) {
+            throw Input.bad(at + "확인은 " + MAX_CHECKS + "개까지입니다.");
+        }
+        Set<String> seen = new HashSet<>();
+        int checkNo = 0;
+        for (RevisionSaveRequest.Check one : requested) {
+            checkNo++;
+            if (one == null) {
+                throw Input.bad(at + checkNo + "번째 확인이 비어 있습니다.");
+            }
+            String name = Input.required(one.checkName(), at + checkNo + "번째 확인 이름", 200);
+            if (!seen.add(name)) {
+                throw Input.bad(at + "확인 " + name + "이(가) 두 번 있습니다.");
+            }
+            boolean measured = Boolean.TRUE.equals(one.measured());
+            String unit = Input.optional(one.unit(), at + "확인 " + name + "의 단위", 30);
+            BigDecimal lower = Input.number(one.lowerLimit(), at + "확인 " + name + "의 아래 한계");
+            BigDecimal upper = Input.number(one.upperLimit(), at + "확인 " + name + "의 위 한계");
+            if (!measured && (unit != null || lower != null || upper != null)) {
+                throw Input.bad(at + "확인 " + name + "은(는) 값을 재지 않아 단위와 한계를 둘 수 없습니다.");
+            }
+            if (lower != null && upper != null && lower.compareTo(upper) > 0) {
+                throw Input.bad(at + "확인 " + name + "의 아래 한계가 위 한계보다 큽니다.");
+            }
+            check(step, checkNo, name, measured, unit, lower, upper, !Boolean.FALSE.equals(one.required()));
+        }
+    }
+
+    private void check(RoutingStep step, int checkNo, String name, boolean measured, String unit, BigDecimal lower, BigDecimal upper,
+                       boolean required) {
+        RoutingStepCheck check = new RoutingStepCheck();
+        check.setRoutingStepCheckId(ids.generate());
+        check.setRoutingStepId(step.getRoutingStepId());
+        check.setCheckNo(checkNo);
+        check.setCheckName(name);
+        check.setMeasured(measured);
+        check.setUnit(unit);
+        check.setLowerLimit(lower);
+        check.setUpperLimit(upper);
+        check.setRequired(required);
+        checks.save(check);
     }
 
     private void saveMaterials(Routing routing, RoutingStep step, String at, List<RevisionSaveRequest.Material> requested,
@@ -448,6 +503,11 @@ public class RoutingService {
             .collect(Collectors.groupingBy(RoutingStepMaterial::getRoutingStepId));
     }
 
+    private Map<String, List<RoutingStepCheck>> checksOf(List<RoutingStep> some) {
+        return checks.findAllByRoutingStepIdInOrderByCheckNo(some.stream().map(RoutingStep::getRoutingStepId).toList()).stream()
+            .collect(Collectors.groupingBy(RoutingStepCheck::getRoutingStepId));
+    }
+
     private RoutingResponse response(Routing routing) {
         return response(routing, items.findById(routing.getItemId()).orElseThrow(RoutingService::notFound),
             revisions.findAllByRoutingIdOrderByRevisionNoDesc(routing.getRoutingId()));
@@ -466,6 +526,7 @@ public class RoutingService {
     private RevisionResponse response(Routing routing, RoutingRevision revision) {
         List<RoutingStep> all = steps.findAllByRoutingRevisionIdOrderByStepNo(revision.getRoutingRevisionId());
         Map<String, List<RoutingStepMaterial>> lines = materialsOf(all);
+        Map<String, List<RoutingStepCheck>> looks = checksOf(all);
         Set<String> used = lines.values().stream().flatMap(List::stream).map(RoutingStepMaterial::getItemId).collect(Collectors.toSet());
         used.add(routing.getItemId());
         Map<String, Item> byId = itemsById(used);
@@ -483,7 +544,10 @@ public class RoutingService {
                     Item item = byId.get(line.getItemId());
                     return new RevisionResponse.Material(item.getItemId(), item.getItemCode(), item.getItemName(), item.getUnitCode(),
                         item.isLotManaged(), Input.plain(line.getQuantity()));
-                }).toList())).toList());
+                }).toList(),
+                looks.getOrDefault(step.getRoutingStepId(), List.of()).stream().map(one -> new RevisionResponse.Check(one.getCheckName(),
+                    one.isMeasured(), one.getUnit(), Input.plain(one.getLowerLimit()), Input.plain(one.getUpperLimit()), one.isRequired()))
+                    .toList())).toList());
     }
 
     private static BusinessException notFound() {

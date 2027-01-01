@@ -25,6 +25,8 @@ import org.myweb.flowmat.mes.reason.ReasonRepository;
 import org.myweb.flowmat.mes.routing.RoutingRevision;
 import org.myweb.flowmat.mes.routing.RoutingRevisionRepository;
 import org.myweb.flowmat.mes.routing.RoutingStep;
+import org.myweb.flowmat.mes.routing.RoutingStepCheck;
+import org.myweb.flowmat.mes.routing.RoutingStepCheckRepository;
 import org.myweb.flowmat.mes.routing.RoutingStepRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -40,8 +42,10 @@ public class JobService {
     private final JobRepository jobs;
     private final JobStepRepository steps;
     private final JobStepEventRepository events;
+    private final JobStepCheckRepository results;
     private final RoutingRevisionRepository revisions;
     private final RoutingStepRepository routingSteps;
+    private final RoutingStepCheckRepository checks;
     private final ItemRepository items;
     private final ReasonRepository reasons;
     private final ProjectAccess access;
@@ -51,14 +55,16 @@ public class JobService {
     private final TransactionTemplate reading;
     private final TransactionTemplate writing;
 
-    public JobService(JobRepository jobs, JobStepRepository steps, JobStepEventRepository events, RoutingRevisionRepository revisions,
-                      RoutingStepRepository routingSteps, ItemRepository items, ReasonRepository reasons, ProjectAccess access, SignIn signIn,
-                      IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
+    public JobService(JobRepository jobs, JobStepRepository steps, JobStepEventRepository events, JobStepCheckRepository results,
+                      RoutingRevisionRepository revisions, RoutingStepRepository routingSteps, RoutingStepCheckRepository checks,
+                      ItemRepository items, ReasonRepository reasons, ProjectAccess access, SignIn signIn, IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
         this.jobs = jobs;
         this.steps = steps;
         this.events = events;
+        this.results = results;
         this.revisions = revisions;
         this.routingSteps = routingSteps;
+        this.checks = checks;
         this.items = items;
         this.reasons = reasons;
         this.access = access;
@@ -184,6 +190,9 @@ public class JobService {
             JobStep step = steps.findById(jobStepId).orElseThrow(JobService::notFound);
             OffsetDateTime now = OffsetDateTime.now();
             apply(step, kind, good, defect, now);
+            if ("finish".equals(kind)) {
+                requireChecks(step);
+            }
             step.setLastUserId(actor);
             steps.saveAndFlush(step);
             record(step, requestId, kind, good, defect, reasonId, actor, now);
@@ -196,6 +205,76 @@ public class JobService {
             }
             return response(job);
         });
+    }
+
+    /** What was found at a check. The same one sent again changes nothing. Checking again is a new result, and the last one counts. */
+    public JobResponse check(String jobStepId, StepCheckRequest request) {
+        access.requireWrite(jobs.findProjectIdOfStep(jobStepId).orElseThrow(JobService::notFound));
+        String actor = signIn.requireUserId();
+        String requestId = Input.required(request.requestId(), "요청 번호", 100);
+        String checkId = Input.required(request.checkId(), "확인", 50);
+        BigDecimal value = Input.number(request.value(), "잰 값");
+        String note = Input.optional(request.note(), "메모", 500);
+        return writing.execute(status -> {
+            Job job = jobs.lock(steps.findJobId(jobStepId).orElseThrow(JobService::notFound)).orElseThrow(JobService::notFound);
+            JobStep step = steps.findById(jobStepId).orElseThrow(JobService::notFound);
+            RoutingStepCheck check = checks.findById(checkId).filter(one -> one.getRoutingStepId().equals(step.getRoutingStepId()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "이 단계의 확인이 아닙니다."));
+            boolean passed = passed(check, value, request.passed());
+            JobStepCheck earlier = results.findByJobStepIdAndRequestId(jobStepId, requestId).orElse(null);
+            if (earlier != null) {
+                if (!earlier.getRoutingStepCheckId().equals(checkId) || !Objects.equals(Input.plain(earlier.getMeasuredValue()), value)
+                    || earlier.isPassed() != passed || !Objects.equals(earlier.getNote(), note)) {
+                    throw new BusinessException(ErrorCode.CONFLICT, "같은 요청 번호로 다른 일을 이미 기록했습니다.");
+                }
+                return response(job);
+            }
+            if (Job.CANCELLED.equals(job.getJobStatus())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "취소한 작업입니다.");
+            }
+            if (JobStep.DONE.equals(step.getStepStatus())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "이미 끝난 단계입니다.");
+            }
+            JobStepCheck result = new JobStepCheck();
+            result.setJobStepId(jobStepId);
+            result.setRoutingStepCheckId(checkId);
+            result.setRequestId(requestId);
+            result.setMeasuredValue(value);
+            result.setPassed(passed);
+            result.setNote(note);
+            result.setUserId(actor);
+            result.setHappenedAt(OffsetDateTime.now());
+            results.saveAndFlush(result);
+            return response(job);
+        });
+    }
+
+    private static boolean passed(RoutingStepCheck check, BigDecimal value, Boolean said) {
+        if (check.isMeasured() != (value != null)) {
+            throw Input.bad(check.isMeasured() ? check.getCheckName() + "의 값을 숫자로 적으세요." : check.getCheckName() + "은(는) 값을 적지 않는 확인입니다.");
+        }
+        if (check.hasLimits()) {
+            if (said != null) {
+                throw Input.bad(check.getCheckName() + "은(는) 한계로 판정합니다.");
+            }
+            return check.holds(value);
+        }
+        if (said == null) {
+            throw Input.bad(check.getCheckName() + "이(가) 맞는지 고르세요.");
+        }
+        return said;
+    }
+
+    /** A result outside the limits still counts as checked, as in FlowMat: it is for the foreman to see, not for the operator to hide. */
+    private void requireChecks(JobStep step) {
+        Set<String> checked = results.findLatest(List.of(step.getJobStepId())).stream().map(JobStepCheck::getRoutingStepCheckId)
+            .collect(Collectors.toSet());
+        String missing = checks.findAllByRoutingStepIdInOrderByCheckNo(List.of(step.getRoutingStepId())).stream()
+            .filter(one -> one.isRequired() && !checked.contains(one.getRoutingStepCheckId())).map(RoutingStepCheck::getCheckName)
+            .collect(Collectors.joining(", "));
+        if (!missing.isEmpty()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "아직 확인하지 않은 것이 있습니다: " + missing);
+        }
     }
 
     /** One of the project's reasons of the kind the press takes. A switched-off one still counts: the press may be an old one. */
@@ -293,6 +372,10 @@ public class JobService {
             RoutingRevision::getRoutingRevisionId);
         List<JobStep> all = steps.findAllByJobIdInOrderByStepNo(ids(some, Job::getJobId));
         Map<String, RoutingStep> routingById = byId(routingSteps.findAllById(ids(all, JobStep::getRoutingStepId)), RoutingStep::getRoutingStepId);
+        Map<String, List<RoutingStepCheck>> checksByStep = checks.findAllByRoutingStepIdInOrderByCheckNo(routingById.keySet()).stream()
+            .collect(Collectors.groupingBy(RoutingStepCheck::getRoutingStepId));
+        Map<String, JobStepCheck> found = checksByStep.isEmpty() ? Map.of() : results.findLatest(ids(all, JobStep::getJobStepId)).stream()
+            .collect(Collectors.toMap(one -> one.getJobStepId() + "|" + one.getRoutingStepCheckId(), Function.identity()));
         Map<String, List<JobStep>> byJob = all.stream().collect(Collectors.groupingBy(JobStep::getJobId));
         return some.stream().map(job -> {
             Item item = itemById.get(job.getItemId());
@@ -306,9 +389,18 @@ public class JobService {
                         .divide(base, 1, RoundingMode.HALF_UP));
                     return new JobResponse.Step(step.getJobStepId(), step.getStepNo(), says.getStepName(), says.getWorkCenter(),
                         says.getEquipmentName(), says.getWorkCondition(), step.getStepStatus(), Input.plain(step.getGoodQuantity()),
-                        Input.plain(step.getDefectQuantity()), step.workedSecondsAt(now), Input.plain(standard), step.getLastUserId());
+                        Input.plain(step.getDefectQuantity()), step.workedSecondsAt(now), Input.plain(standard), step.getLastUserId(),
+                        checksByStep.getOrDefault(step.getRoutingStepId(), List.of()).stream()
+                            .map(one -> check(one, found.get(step.getJobStepId() + "|" + one.getRoutingStepCheckId()))).toList());
                 }).toList());
         }).toList();
+    }
+
+    private static JobResponse.Check check(RoutingStepCheck one, JobStepCheck result) {
+        return new JobResponse.Check(one.getRoutingStepCheckId(), one.getCheckName(), one.isMeasured(), one.getUnit(),
+            Input.plain(one.getLowerLimit()), Input.plain(one.getUpperLimit()), one.isRequired(), result == null ? null : result.isPassed(),
+            result == null ? null : Input.plain(result.getMeasuredValue()), result == null ? null : result.getNote(),
+            result == null ? null : result.getUserId(), result == null ? null : result.getHappenedAt());
     }
 
     private static <T> Set<String> ids(Collection<T> some, Function<T, String> id) {

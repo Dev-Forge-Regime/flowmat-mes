@@ -39,4 +39,9 @@ public class JobController {
     public ApiResponse<JobResponse> press(@PathVariable("jobStepId") String jobStepId, @RequestBody StepEventRequest request) {
         return ApiResponse.ok(jobs.press(jobStepId, request));
     }
+
+    @PostMapping("/job-steps/{jobStepId}/checks")
+    public ApiResponse<JobResponse> check(@PathVariable("jobStepId") String jobStepId, @RequestBody StepCheckRequest request) {
+        return ApiResponse.ok(jobs.check(jobStepId, request));
+    }
 }

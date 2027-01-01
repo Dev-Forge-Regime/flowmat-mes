@@ -12,7 +12,11 @@ public record RevisionResponse(String routingRevisionId, String routingId, Strin
                                String retireReason, long version, List<Step> steps) {
 
     public record Step(String routingStepId, int stepNo, String stepName, String workCenter, String equipmentId, String equipmentName,
-                       BigDecimal setupMinutes, BigDecimal runMinutes, String workCondition, List<Material> materials) {
+                       BigDecimal setupMinutes, BigDecimal runMinutes, String workCondition, List<Material> materials,
+                       List<Check> checks) {
+    }
+
+    public record Check(String checkName, boolean measured, String unit, BigDecimal lowerLimit, BigDecimal upperLimit, boolean required) {
     }
 
     public record Material(String itemId, String itemCode, String itemName, String unitCode, boolean lotManaged, BigDecimal quantity) {

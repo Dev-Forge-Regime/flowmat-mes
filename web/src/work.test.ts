@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Job, JobStep, StepStatus } from './api'
-import { duration, instantIn, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
+import { duration, instantIn, limitsOf, parseMeasured, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
 
 const step = (stepNo: number, status: StepStatus, workCenter: string | null, goodQuantity = 0): JobStep => ({
   jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentName: null, workCondition: null, status,
-  goodQuantity, defectQuantity: 0, workedSeconds: 0, standardMinutes: 1, lastUserId: null,
+  goodQuantity, defectQuantity: 0, workedSeconds: 0, standardMinutes: 1, lastUserId: null, checks: [],
 })
 
 const job = (jobNo: number, steps: JobStep[], targetQuantity = 10): Job => ({
@@ -32,6 +32,18 @@ describe('tasks', () => {
     const left = (good: number, target: number) => remaining(tasksOf([job(1, [step(1, 'running', null, good)], target)], null)[0]!)
     expect(left(0.1, 0.3)).toBe(0.2)
     expect(left(12, 10)).toBe(0)
+  })
+})
+
+describe('checks', () => {
+  const check = (lowerLimit: number | null, upperLimit: number | null, unit: string | null = 'bar') => limitsOf({ checkName: '압력', measured: true, unit, lowerLimit, upperLimit, required: true })
+
+  it('says the limits', () => {
+    expect([check(-0.5, 6), check(0, null), check(null, 6, null), check(null, null)]).toEqual(['-0.5 ~ 6 bar', '0 bar 이상', '6 이하', ''])
+  })
+
+  it('reads measured values of either sign', () => {
+    expect(['-1.5', '1,200', '', '-', '1e3'].map(parseMeasured)).toEqual([-1.5, 1200, null, null, null])
   })
 })
 
