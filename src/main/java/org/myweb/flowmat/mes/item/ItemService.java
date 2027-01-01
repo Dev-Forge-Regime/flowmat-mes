@@ -14,10 +14,12 @@ import org.myweb.flowmat.mes.global.Input;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The items MES works with: written here when MES stands alone, or copied from FlowMat. */
+/**
+ * The items MES works with: written here when MES stands alone, or copied from FlowMat. Access and FlowMat's items are asked for
+ * before the transaction, so a slow answer holds no connection and no lock.
+ */
 @Service
 @RequiredArgsConstructor
 public class ItemService {
@@ -33,50 +35,53 @@ public class ItemService {
     private final TransactionTemplate transaction;
 
     /** The project's items by code, switched-off ones too. */
-    @Transactional(readOnly = true)
     public List<ItemResponse> list(String projectId) {
         access.requireRead(projectId);
         return items.findAllByProjectIdOrderByItemCode(projectId).stream().map(ItemResponse::of).toList();
     }
 
-    @Transactional
     public ItemResponse add(ItemRequest request) {
         String project = Input.required(request.projectId(), "프로젝트", CODE);
         access.requireWrite(project);
-        Item item = new Item();
-        item.setItemId(ids.generate());
-        item.setProjectId(project);
-        item.setSource(Item.LOCAL);
-        item.setCreatedBy(signIn.requireUserId());
-        item.setCreatedAt(OffsetDateTime.now());
-        fill(item, request);
-        requireFreeCode(project, item.getItemCode());
-        return ItemResponse.of(items.saveAndFlush(item));
+        String actor = signIn.requireUserId();
+        return transaction.execute(status -> {
+            Item item = new Item();
+            item.setItemId(ids.generate());
+            item.setProjectId(project);
+            item.setSource(Item.LOCAL);
+            item.setCreatedBy(actor);
+            item.setCreatedAt(OffsetDateTime.now());
+            fill(item, request);
+            requireFreeCode(project, item.getItemCode());
+            return ItemResponse.of(items.saveAndFlush(item));
+        });
     }
 
-    @Transactional
     public ItemResponse change(String itemId, ItemRequest request) {
-        Item item = items.lock(itemId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        access.requireWrite(item.getProjectId());
-        if (!Item.LOCAL.equals(item.getSource())) {
-            throw new BusinessException(ErrorCode.CONFLICT, "FlowMat에서 가져온 품목은 FlowMat에서 고치세요.");
-        }
-        if (!Objects.equals(request.expectedVersion(), item.getVersion())) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
-        // Asked before the row changes: the query would flush the new code and find this very item.
-        String code = Input.required(request.itemCode(), "품목 코드", CODE);
-        if (!code.equals(item.getItemCode())) {
-            requireFreeCode(item.getProjectId(), code);
-        }
-        fill(item, request);
-        touch(item, signIn.requireUserId());
-        return ItemResponse.of(items.saveAndFlush(item));
+        access.requireWrite(items.findById(itemId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)).getProjectId());
+        String actor = signIn.requireUserId();
+        return transaction.execute(status -> {
+            Item item = items.lock(itemId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            if (!Item.LOCAL.equals(item.getSource())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "FlowMat에서 가져온 품목은 FlowMat에서 고치세요.");
+            }
+            if (!Objects.equals(request.expectedVersion(), item.getVersion())) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+            // Asked before the row changes: the query would flush the new code and find this very item.
+            String code = Input.required(request.itemCode(), "품목 코드", CODE);
+            if (!code.equals(item.getItemCode())) {
+                requireFreeCode(item.getProjectId(), code);
+            }
+            fill(item, request);
+            touch(item, actor);
+            return ItemResponse.of(items.saveAndFlush(item));
+        });
     }
 
     /**
      * Copies FlowMat's items: new ones are added and changed ones follow FlowMat. An item FlowMat no longer lists is switched off,
-     * never removed, because a routing may use it. FlowMat is asked before the transaction, so no connection waits for it.
+     * never removed, because a routing may use it.
      */
     public ItemCopyResponse copy(String projectId) {
         access.requireWrite(projectId);

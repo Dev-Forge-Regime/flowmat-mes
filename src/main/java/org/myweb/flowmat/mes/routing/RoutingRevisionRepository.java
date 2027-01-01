@@ -15,4 +15,7 @@ public interface RoutingRevisionRepository extends JpaRepository<RoutingRevision
     /** Only the id, so the row itself is read after the routing's lock is held. */
     @Query("select r.routingId from RoutingRevision r where r.routingRevisionId = :revisionId")
     Optional<String> findRoutingId(String revisionId);
+
+    @Query("select t.projectId from RoutingRevision r join Routing t on t.routingId = r.routingId where r.routingRevisionId = :revisionId")
+    Optional<String> findProjectId(String revisionId);
 }
