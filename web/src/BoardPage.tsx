@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, type Job, type JobStep, type Press, type Routing } from './api'
+import { api, type Job, type JobStep, type Press, type Reason, type Routing } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
@@ -67,7 +67,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
       </ul>
       {adding && <NewJob projectId={projectId} onClose={closed} />}
       {cancelling && <CancelJob job={cancelling} onClose={closed} />}
-      {fixing && <FixStep {...fixing} onClose={closed} />}
+      {fixing && <FixStep {...fixing} projectId={projectId} onClose={closed} />}
     </div>
   )
 }
@@ -140,11 +140,17 @@ function CancelJob({ job, onClose }: { job: Job; onClose: () => void }) {
 }
 
 /** Puts a wrong quantity right by sending the difference, and opens a step that was finished by mistake. */
-function FixStep({ job, step, onClose }: { job: Job; step: JobStep; onClose: () => void }) {
+function FixStep({ projectId, job, step, onClose }: { projectId: string; job: Job; step: JobStep; onClose: () => void }) {
+  const [reasons, setReasons] = useState<Reason[]>([])
+  const [reasonId, setReasonId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [requestIds] = useState(() => ({ correct: crypto.randomUUID(), reopen: crypto.randomUUID() }))
   const [good, setGood] = useState(String(step.goodQuantity))
   const [defect, setDefect] = useState(String(step.defectQuantity))
+
+  useEffect(() => {
+    api.reasons(projectId).then((all) => setReasons(all.filter((one) => one.kind === 'defect')), (problem: unknown) => setError(messageOf(problem)))
+  }, [projectId])
 
   async function send(press: Omit<Press, 'requestId'>, requestId: string) {
     try {
@@ -159,7 +165,8 @@ function FixStep({ job, step, onClose }: { job: Job; step: JobStep; onClose: () 
     const [goodNumber, defectNumber] = [parseQuantity(good), parseQuantity(defect)]
     if (goodNumber === null || defectNumber === null) return setError('수량은 0 이상의 숫자로 적으세요.')
     const difference = (to: number, from: number) => Number((to - from).toFixed(6))
-    void send({ kind: 'correct', goodQuantity: difference(goodNumber, step.goodQuantity), defectQuantity: difference(defectNumber, step.defectQuantity) }, requestIds.correct)
+    const defectChange = difference(defectNumber, step.defectQuantity)
+    void send({ kind: 'correct', goodQuantity: difference(goodNumber, step.goodQuantity), defectQuantity: defectChange, reasonId: defectChange !== 0 && reasonId ? reasonId : null }, requestIds.correct)
   }
   return (
     <Dialog title={`${job.jobNo}번 ${step.stepName} 고치기`} onClose={onClose}>
@@ -167,6 +174,14 @@ function FixStep({ job, step, onClose }: { job: Job; step: JobStep; onClose: () 
         <p className="muted">맞는 합계를 적으면 차이만큼 고친 기록이 남습니다.</p>
         <label>양품 합계<input inputMode="decimal" value={good} onChange={(event) => setGood(event.target.value)} /></label>
         <label>불량 합계<input inputMode="decimal" value={defect} onChange={(event) => setDefect(event.target.value)} /></label>
+        {reasons.length > 0 && parseQuantity(defect) !== step.defectQuantity && (
+          <label>어느 사유의 불량을 고치나요?
+            <select value={reasonId} onChange={(event) => setReasonId(event.target.value)}>
+              <option value="">사유 없음</option>
+              {reasons.map((one) => <option key={one.reasonId} value={one.reasonId}>{one.name}</option>)}
+            </select>
+          </label>
+        )}
         {error && <p role="alert" className="error">{error}</p>}
         <div className="row">
           <button type="button" onClick={onClose}>닫기</button>

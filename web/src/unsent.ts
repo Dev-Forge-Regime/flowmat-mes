@@ -2,8 +2,8 @@ import { useCallback, useState } from 'react'
 import { api, type Job, type Press } from './api'
 import { ApiError } from './session'
 
-/** A press with no answer yet, and what it was, in words, for the person who sends it again. */
-export type Unsent = { stepId: string; press: Press; label: string }
+/** A press with no answer yet, who pressed, and what it was, in words, for the person who sends it again. */
+export type Unsent = { stepId: string; press: Press; label: string; userId: string }
 
 const key = (projectId: string) => `mes.unsent.${projectId}`
 

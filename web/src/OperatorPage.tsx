@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, type Job, type Press } from './api'
+import { api, type Job, type Press, type Reason } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
 import { decided, useUnsent, type Unsent } from './unsent'
@@ -10,15 +10,20 @@ const PRESS_LABEL: Record<Press['kind'], string> = { start: '시작', pause: '�
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '지움']
 
 /** The operator's screen: today's work at this terminal's work center, and large buttons for the one chosen. */
-export function OperatorPage({ projectId }: { projectId: string }) {
+export function OperatorPage({ projectId, userId }: { projectId: string; userId: string }) {
   const read = useCallback(() => api.board(projectId), [projectId])
+  const readReasons = useCallback(() => api.reasons(projectId), [projectId])
+  // Without the list a press still goes, only with no reason.
+  const reasons = (usePolled(readReasons, 300).data ?? []).filter((one) => one.active)
   const { data: jobs, error, reload, change } = usePolled(read, 15)
   const [workCenter, setWorkCenter] = useStored(`mes.workCenter.${projectId}`, '')
   const [chosen, setChosen] = useState<string | null>(null)
-  const [asking, setAsking] = useState<'report' | 'finish' | null>(null)
+  const [asking, setAsking] = useState<'pause' | 'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const { waiting, send: sendKept } = useUnsent(projectId)
+  // On a shared terminal the next person may find a press of the one before.
+  const [confirming, setConfirming] = useState<Unsent | null>(null)
 
   async function send(one: Unsent) {
     setBusy(true)
@@ -42,10 +47,22 @@ export function OperatorPage({ projectId }: { projectId: string }) {
       <p><strong>서버가 받았는지 알 수 없는 기록입니다.</strong> 연결을 확인하고 다시 보내세요. 두 번 기록되지 않습니다.</p>
       {waiting.map((one) => (
         <div key={one.press.requestId} className="row">
-          <span>{one.label}</span>
-          <button className="primary big" onClick={() => void send(one)}>다시 보내기</button>
+          <span>{one.label}{one.userId !== userId && <strong> · {one.userId}의 기록</strong>}</span>
+          <button className="primary big" onClick={() => (one.userId === userId ? void send(one) : setConfirming(one))}>다시 보내기</button>
         </div>
       ))}
+      {confirming && (
+        <Dialog title={`${confirming.userId}의 기록입니다`} onClose={() => setConfirming(null)}>
+          <div className="stack">
+            <p>{confirming.label}</p>
+            <p>지금 보내면 {userId}의 이름으로 남습니다. {confirming.userId}의 이름으로 남기려면 그 사람이 로그인해 보내야 합니다.</p>
+            <div className="row">
+              <button className="big" autoFocus onClick={() => setConfirming(null)}>닫기</button>
+              <button className="primary big" onClick={() => { setConfirming(null); void send(confirming) }}>{userId}의 이름으로 보내기</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </section>
   )
 
@@ -56,11 +73,12 @@ export function OperatorPage({ projectId }: { projectId: string }) {
   const shownCenters = workCenter && !centers.includes(workCenter) ? [...centers, workCenter] : centers
   const tasks = tasksOf(jobs, workCenter || null)
   const task = tasksOf(jobs, null).find((one) => one.step.jobStepId === chosen) ?? null
-  const press = (kind: Press['kind'], goodQuantity?: number, defectQuantity?: number) => {
+  const press = (kind: Press['kind'], goodQuantity?: number, defectQuantity?: number, reason?: Reason | null) => {
     if (!task) return
     const quantity = goodQuantity === undefined ? '' : ` 양품 ${number(goodQuantity)}, 불량 ${number(defectQuantity ?? 0)}`
-    const label = `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} ${PRESS_LABEL[kind]}${quantity}`
-    void send({ stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity }, label })
+    const because = reason ? ` (${reason.name})` : ''
+    const label = `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} ${PRESS_LABEL[kind]}${quantity}${because}`
+    void send({ userId, stepId: task.step.jobStepId, press: { requestId: crypto.randomUUID(), kind, goodQuantity, defectQuantity, reasonId: reason?.reasonId ?? null }, label })
   }
   // The next press of this step waits for the one before it: a finish must not overtake a start.
   const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)
@@ -101,7 +119,7 @@ export function OperatorPage({ projectId }: { projectId: string }) {
               {(task.step.status === 'ready' || task.step.status === 'paused') && (
                 <button className="primary huge" disabled={held} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
               )}
-              {task.step.status === 'running' && <button className="huge" disabled={held} onClick={() => press('pause')}>멈춤</button>}
+              {task.step.status === 'running' && <button className="huge" disabled={held} onClick={() => (reasons.some((one) => one.kind === 'pause') ? setAsking('pause') : press('pause'))}>멈춤</button>}
               {(task.step.status === 'running' || task.step.status === 'paused') && (
                 <>
                   <button className="huge" disabled={held} onClick={() => setAsking('report')}>수량 적기</button>
@@ -110,9 +128,22 @@ export function OperatorPage({ projectId }: { projectId: string }) {
               )}
               {task.step.status === 'done' && <p>끝난 작업입니다. 잘못 끝냈으면 반장이 현황 화면에서 다시 엽니다.</p>}
             </div>
-          {asking && (
-            <QuantityDialog task={task} finishing={asking === 'finish'} busy={busy} onClose={() => setAsking(null)}
-              onSend={(good, defect) => press(asking, good, defect)} />
+          {asking === 'pause' && (
+            <Dialog title="왜 멈추나요?" onClose={() => setAsking(null)}>
+              <div className="stack">
+                {reasons.filter((one) => one.kind === 'pause').map((one) => (
+                  <button key={one.reasonId} className="big" disabled={busy} onClick={() => press('pause', undefined, undefined, one)}>{one.name}</button>
+                ))}
+                <div className="row">
+                  <button onClick={() => setAsking(null)}>닫기</button>
+                  <button disabled={busy} onClick={() => press('pause')}>사유 없이 멈춤</button>
+                </div>
+              </div>
+            </Dialog>
+          )}
+          {(asking === 'report' || asking === 'finish') && (
+            <QuantityDialog task={task} reasons={reasons.filter((one) => one.kind === 'defect')} finishing={asking === 'finish'} busy={busy} onClose={() => setAsking(null)}
+              onSend={(good, defect, reason) => press(asking, good, defect, reason)} />
           )}
         </section>
       )}
@@ -159,13 +190,15 @@ function useWorked(job: Job, stepId: string) {
   return step.workedSeconds + (step.status === 'running' ? passed : 0)
 }
 
-function QuantityDialog({ task, finishing, busy, onClose, onSend }: {
-  task: Task; finishing: boolean; busy: boolean; onClose: () => void; onSend: (good: number, defect: number) => void
+function QuantityDialog({ task, reasons, finishing, busy, onClose, onSend }: {
+  task: Task; reasons: Reason[]; finishing: boolean; busy: boolean; onClose: () => void
+  onSend: (good: number, defect: number, reason: Reason | null) => void
 }) {
   const [good, setGood] = useState('')
   const [defect, setDefect] = useState('')
   const [field, setField] = useState<'good' | 'defect'>('good')
   const [error, setError] = useState<string | null>(null)
+  const [reason, setReason] = useState<Reason | null>(null)
   const left = remaining(task)
   const set = field === 'good' ? setGood : setDefect
 
@@ -175,7 +208,7 @@ function QuantityDialog({ task, finishing, busy, onClose, onSend }: {
     if (goodNumber === null || defectNumber === null) return setError('수량은 0 이상의 숫자로 적으세요.')
     const before = finishing ? task.step.goodQuantity + task.step.defectQuantity : 0
     if (goodNumber + defectNumber + before === 0) return setError('만든 수량을 적으세요.')
-    onSend(goodNumber, defectNumber)
+    onSend(goodNumber, defectNumber, defectNumber > 0 ? reason : null)
   }
 
   return (
@@ -196,6 +229,14 @@ function QuantityDialog({ task, finishing, busy, onClose, onSend }: {
         <div className="pad" role="group" aria-label={`${field === 'good' ? '양품' : '불량'} 숫자판`}>
           {KEYS.map((key) => <button key={key} type="button" onClick={() => set((text) => typeKey(text, key))}>{key}</button>)}
         </div>
+        {reasons.length > 0 && (parseQuantity(defect) ?? 0) > 0 && (
+          <div className="chips" role="group" aria-label="불량 사유">
+            {reasons.map((one) => (
+              <button key={one.reasonId} type="button" aria-pressed={reason?.reasonId === one.reasonId}
+                onClick={() => setReason(reason?.reasonId === one.reasonId ? null : one)}>{one.name}</button>
+            ))}
+          </div>
+        )}
         {error && <p role="alert" className="error">{error}</p>}
         <div className="row">
           <button type="button" className="big" onClick={onClose}>닫기</button>

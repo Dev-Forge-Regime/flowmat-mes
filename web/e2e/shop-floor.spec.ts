@@ -146,6 +146,30 @@ test('a reload before the answer does not lose the press', async ({ page }) => {
   await expect((await openTask(page, code, '절단')).getByText('하는 중')).toBeVisible()
 })
 
+test('a press left by someone else is sent only after a word on whose it is', async ({ page }) => {
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  const task = await openTask(page, code, '절단')
+  await page.route('**/events', (route) => route.abort(), { times: 1 })
+  await task.getByRole('button', { name: '시작' }).click()
+  const unsent = page.getByRole('alert', { name: '보내지 못한 기록' })
+  await expect(unsent).not.toContainText('kim의 기록')
+  await page.getByRole('button', { name: '로그아웃' }).click()
+  await expect(page.getByLabel('비밀번호')).toBeVisible()
+
+  await signIn(page, 'lee')
+  await expect(unsent).toContainText('kim의 기록')
+  await unsent.getByRole('button', { name: '다시 보내기' }).click()
+  const dialog = page.getByRole('dialog', { name: 'kim의 기록입니다' })
+  await looksRight(page)
+  await dialog.getByRole('button', { name: '닫기' }).click()
+  await expect(unsent).toBeVisible()
+  await unsent.getByRole('button', { name: '다시 보내기' }).click()
+  await dialog.getByRole('button', { name: 'lee의 이름으로 보내기' }).click()
+  await expect(unsent).toBeHidden()
+  await expect((await openTask(page, code, '절단')).getByText('하는 중')).toBeVisible()
+})
+
 test('a task is worked with the keyboard alone', async ({ page }) => {
   await signIn(page)
   const code = await makeJob(page, ['절단'])
@@ -193,4 +217,36 @@ test('a lost connection while the sign-in is renewed does not sign anyone out', 
   await page.unrouteAll()
   await page.getByRole('button', { name: '다시 시도' }).click()
   await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
+})
+
+test('reasons are picked on the floor and add up for the foreman', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  await page.getByRole('link', { name: '사유' }).click()
+  for (const kind of ['멈춤', '불량']) {
+    const section = page.getByRole('region', { name: kind })
+    await section.getByRole('button', { name: /흔한 사유로 채우기/ }).click()
+    await expect(section.getByText(/고르는 목록 \([45]개\)/)).toBeVisible()
+  }
+  await looksRight(page)
+
+  const task = await openTask(page, code, '절단')
+  await task.getByRole('button', { name: '시작' }).click()
+  await task.getByRole('button', { name: '멈춤' }).click()
+  const dialog = page.getByRole('dialog')
+  await looksRight(page)
+  await dialog.getByRole('button', { name: '설비 고장' }).click()
+  await task.getByRole('button', { name: '완료' }).click()
+  await dialog.getByRole('textbox', { name: '양품' }).fill('97')
+  await dialog.getByRole('textbox', { name: '불량' }).fill('3')
+  await dialog.getByRole('button', { name: '긁힘' }).click()
+  await looksRight(page)
+  await dialog.getByRole('button', { name: '완료' }).click()
+  await expect(task.getByText('끝난 작업입니다')).toBeVisible()
+
+  await page.getByRole('link', { name: '사유' }).click()
+  await expect(page.getByRole('region', { name: '멈춤' }).getByRole('row', { name: /설비 고장/ })).toContainText('0분')
+  await expect(page.getByRole('region', { name: '불량' }).getByRole('row', { name: /긁힘/ }).getByRole('cell').first()).toHaveText('3')
+  await looksRight(page)
 })

@@ -3,12 +3,14 @@ import { api, whenSignedOut, type Project } from './api'
 import { BoardPage } from './BoardPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
+import { ReasonPage } from './ReasonPage'
 import { RoutingPage } from './RoutingPage'
 import { session } from './session'
 
 const PAGES = [
   ['work', '작업'],
   ['board', '현황'],
+  ['reasons', '사유'],
   ['routings', '공정 순서'],
 ] as const
 
@@ -76,12 +78,13 @@ function SignIn({ onDone }: { onDone: () => void }) {
 function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const [page, setPage] = useState<Page>(() => pageOf(location.hash))
   const [projects, setProjects] = useState<Project[] | null>(null)
+  const [userId, setUserId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [projectId, setProjectId] = useStored('mes.project', '')
   const [theme, setTheme] = useStored('mes.theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 
   const load = useCallback(() => {
-    api.projects().then((all) => { setProjects(all); setError(null) }, (problem: unknown) => setError(messageOf(problem)))
+    Promise.all([api.me(), api.projects()]).then(([me, all]) => { setUserId(me.userId); setProjects(all); setError(null) }, (problem: unknown) => setError(messageOf(problem)))
   }, [])
 
   useEffect(load, [load])
@@ -117,8 +120,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
       <main>
         {error && <p role="alert" className="error">{error} <button onClick={load}>다시 읽기</button></p>}
         {projects?.length === 0 && <p className="empty">들어가 있는 프로젝트가 없습니다. FlowMat에서 프로젝트를 만들거나 초대를 받으세요.</p>}
-        {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} userId={userId} />}
         {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
       </main>
     </>
