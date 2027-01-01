@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 let count = 0
 
 async function signIn(page: Page, user = 'kim') {
-  await page.goto('/')
+  await page.goto('./')
   await page.getByLabel('아이디 또는 이메일').fill(user)
   await page.getByLabel('비밀번호').fill('x')
   await page.getByRole('button', { name: '로그인' }).click()

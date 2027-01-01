@@ -8,7 +8,7 @@ export default defineConfig({
   timeout: 90_000,
   reporter: 'list',
   use: {
-    baseURL: process.env.REAL_ORIGIN,
+    baseURL: `${process.env.REAL_ORIGIN}/mes/`,
     viewport: { width: 1024, height: 768 },
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
