@@ -1,7 +1,8 @@
+import { inKorean } from './messages'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : '알 수 없는 문제가 생겼습니다.'
+  return error instanceof Error ? inKorean(error.message) : '알 수 없는 문제가 생겼습니다.'
 }
 
 /**

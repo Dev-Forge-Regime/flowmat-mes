@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react'
-import { api, type Item, type Revision, type RevisionContent, type RevisionStatus, type Routing } from './api'
+import { api, type Equipment, type Item, type Revision, type RevisionContent, type RevisionStatus, type Routing } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
 import { number } from './work'
@@ -10,7 +10,9 @@ const period = (from: string | null, to: string | null) => (from || to ? `${from
 
 /** Items, the order in which each is made, and the approval of each revision. */
 export function RoutingPage({ projectId }: { projectId: string }) {
-  const read = useCallback(async () => ({ items: await api.items(projectId), routings: await api.routings(projectId) }), [projectId])
+  const read = useCallback(async () => ({
+    items: await api.items(projectId), routings: await api.routings(projectId), equipment: await api.equipments(projectId),
+  }), [projectId])
   const { data, error, reload } = usePolled(read, 60)
   const [revision, setRevision] = useState<Revision | null>(null)
   const [adding, setAdding] = useState(false)
@@ -38,7 +40,7 @@ export function RoutingPage({ projectId }: { projectId: string }) {
         <button className="back always" onClick={() => { setRevision(null); setMessage(null); void reload() }}>← 품목 목록</button>
         {shown}
         {revision.status === 'draft'
-          ? <DraftEditor key={`${revision.routingRevisionId}.${revision.version}`} revision={revision} items={data.items}
+          ? <DraftEditor key={`${revision.routingRevisionId}.${revision.version}`} revision={revision} items={data.items} equipment={data.equipment}
               onSaved={(saved, text) => { setRevision(saved); setMessage({ text, bad: false }) }}
               onDeleted={() => { setRevision(null); setMessage({ text: '초안을 지웠습니다.', bad: false }); void reload() }} />
           : <RevisionView revision={revision} onRetired={(retired) => { setRevision(retired); setMessage({ text: '폐기했습니다.', bad: false }) }} />}
@@ -148,8 +150,8 @@ function draftSteps(revision: Revision): DraftStep[] {
 /** A number as it was typed; what is no number goes as it is, and the server names the field it refuses. */
 const typed = (text: string) => (text.trim() === '' ? 0 : Number(text.replaceAll(',', '')))
 
-function DraftEditor({ revision, items, onSaved, onDeleted }: {
-  revision: Revision; items: Item[]; onSaved: (saved: Revision, message: string) => void; onDeleted: () => void
+function DraftEditor({ revision, items, equipment, onSaved, onDeleted }: {
+  revision: Revision; items: Item[]; equipment: Equipment[]; onSaved: (saved: Revision, message: string) => void; onDeleted: () => void
 }) {
   const [base, setBase] = useState(String(revision.baseQuantity))
   const [from, setFrom] = useState(revision.effectiveFrom ?? '')
@@ -186,7 +188,7 @@ function DraftEditor({ revision, items, onSaved, onDeleted }: {
     return {
       expectedVersion: revision.version, baseQuantity: typed(base), effectiveFrom: from || null, effectiveTo: to || null, note: note || null,
       steps: steps.map((one) => ({
-        stepName: one.stepName, workCenter: one.workCenter || null, equipmentId: one.equipmentId, equipmentName: one.equipmentName,
+        stepName: one.stepName, workCenter: one.workCenter || null, equipmentId: one.equipmentId,
         setupMinutes: typed(one.setupMinutes), runMinutes: typed(one.runMinutes), workCondition: one.workCondition || null,
         materials: one.materials.map((line) => ({ itemId: line.itemId, quantity: typed(line.quantity) })),
       })),
@@ -213,6 +215,13 @@ function DraftEditor({ revision, items, onSaved, onDeleted }: {
               <div className="fields">
                 <label>단계 이름<input value={step.stepName} maxLength={100} required onChange={(event) => change(step.key, { stepName: event.target.value })} /></label>
                 <label>작업장<input value={step.workCenter} maxLength={100} onChange={(event) => change(step.key, { workCenter: event.target.value })} /></label>
+                <label>설비
+                  <select value={step.equipmentId ?? ''} onChange={(event) => change(step.key, { equipmentId: event.target.value || null })}>
+                    <option value="">정하지 않음</option>
+                    {equipment.filter((one) => one.equipmentStatus !== 'inactive' || one.equipmentId === step.equipmentId).map((one) => <option key={one.equipmentId} value={one.equipmentId}>{one.equipmentName}</option>)}
+                    {step.equipmentId && !equipment.some((one) => one.equipmentId === step.equipmentId) && <option value={step.equipmentId}>{step.equipmentName} (지워짐)</option>}
+                  </select>
+                </label>
                 <label>준비 시간(분)<input value={step.setupMinutes} inputMode="decimal" onChange={(event) => change(step.key, { setupMinutes: event.target.value })} /></label>
                 <label>작업 시간(분)<input value={step.runMinutes} inputMode="decimal" onChange={(event) => change(step.key, { runMinutes: event.target.value })} /></label>
                 <label className="wide">작업 조건<input value={step.workCondition} maxLength={1000} onChange={(event) => change(step.key, { workCondition: event.target.value })} /></label>

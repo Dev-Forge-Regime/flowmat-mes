@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, whenSignedOut, type Project } from './api'
 import { BoardPage } from './BoardPage'
+import { EquipmentPage } from './EquipmentPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
 import { ReasonPage } from './ReasonPage'
@@ -12,6 +13,7 @@ const PAGES = [
   ['board', '현황'],
   ['reasons', '사유'],
   ['routings', '공정 순서'],
+  ['equipment', '설비'],
 ] as const
 
 type Page = (typeof PAGES)[number][0]
@@ -123,6 +125,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} userId={userId} />}
         {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'equipment' && <EquipmentPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
       </main>
     </>

@@ -124,3 +124,6 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
   .bar button { padding: 0 10px; }
   main { padding: 12px; }
 }
+.days button { min-width: 44px; padding: 0 8px; }
+.inline input { width: auto; }
+h3 { margin: 0; font-size: 1rem; }

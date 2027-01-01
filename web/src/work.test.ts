@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Job, JobStep, StepStatus } from './api'
-import { duration, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
+import { duration, instantIn, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
 
 const step = (stepNo: number, status: StepStatus, workCenter: string | null, goodQuantity = 0): JobStep => ({
   jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentName: null, workCondition: null, status,
@@ -46,6 +46,12 @@ describe('typed quantities', () => {
     expect(typeKey('', '.')).toBe('0.')
     expect(typeKey('1.123456', '7')).toBe('1.123456')
   })
+})
+
+it('reads a typed time by the clock of the project, whatever zone the browser is in', () => {
+  expect(instantIn('Asia/Seoul', '2027-02-01T09:00')).toBe('2027-02-01T00:00:00.000Z')
+  expect(instantIn('America/New_York', '2027-07-01T09:00')).toBe('2027-07-01T13:00:00.000Z')
+  expect(instantIn('America/New_York', '2027-03-14T09:00')).toBe('2027-03-14T13:00:00.000Z')
 })
 
 it('shows time in minutes and hours', () => {

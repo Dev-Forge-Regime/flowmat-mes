@@ -139,6 +139,29 @@ class RoutingIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    void aStepNamesEquipmentOfThisProjectThatIsInUse() {
+        String product = item("P-1");
+        String press = post("lee", "/api/equipments", Map.of("projectId", project, "equipmentName", "프레스", "equipmentType", "machine"))
+            .data().path("equipmentId").asString();
+        String revision = newest(routing(product));
+        Map<String, Object> step = step("누름", 5);
+        step.put("workCenter", null);
+        step.put("equipmentId", press);
+        assertThat(save(revision, content(0, null, null, step)).data().path("steps").get(0).path("equipmentName").asString()).isEqualTo("프레스");
+        put("lee", "/api/equipments/" + press, Map.of("equipmentStatus", "inactive"));
+        assertThat(approve(revision, 1, false).message()).contains("설비 프레스");
+        put("lee", "/api/equipments/" + press, Map.of("equipmentStatus", "active"));
+        assertThat(approve(revision, 1, false).status()).isEqualTo(200);
+
+        step.put("equipmentId", "nowhere");
+        openAnotherProject();
+        String other = newest(routing(item("P-1")));
+        assertThat(save(other, content(0, null, null, step)).message()).contains("설비를 찾을 수 없습니다");
+        step.put("equipmentId", press);
+        assertThat(save(other, content(0, null, null, step)).status()).isEqualTo(400);
+    }
+
+    @Test
     void approvedPeriodsNeverOverlap() {
         String product = item("P-1");
         JsonNode routing = routing(product);

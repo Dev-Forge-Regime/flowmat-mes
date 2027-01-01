@@ -9,7 +9,9 @@ import org.myweb.flowmat.mes.equipment.api.dto.request.EquipmentDetails;
 import org.myweb.flowmat.mes.equipment.api.dto.request.EquipmentUpdateRequest;
 import org.myweb.flowmat.mes.equipment.api.dto.response.EquipmentResponse;
 import org.myweb.flowmat.mes.equipment.api.dto.response.EquipmentStatusChangeResponse;
+import org.myweb.flowmat.mes.equipment.api.dto.response.EquipmentTodayResponse;
 import org.myweb.flowmat.mes.equipment.application.EquipmentService;
+import org.myweb.flowmat.mes.equipment.application.EquipmentTodayService;
 import org.myweb.flowmat.mes.global.ApiResponse;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.springframework.http.ResponseEntity;
@@ -31,12 +33,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class EquipmentController {
 
     private final EquipmentService equipmentService;
+    private final EquipmentTodayService equipmentToday;
     private final ProjectAccess access;
 
     @GetMapping
     public ApiResponse<List<EquipmentResponse>> list(@RequestParam String projectId) {
         access.prepare(projectId);
         return ApiResponse.ok(equipmentService.listEquipment(projectId));
+    }
+
+    /** Hours today and through Sunday, and the downtime, of all the project's equipment. */
+    @GetMapping("/today")
+    public ApiResponse<List<EquipmentTodayResponse>> today(@RequestParam String projectId) {
+        return ApiResponse.ok(equipmentToday.today(projectId));
     }
 
     @GetMapping("/{equipmentId}")
