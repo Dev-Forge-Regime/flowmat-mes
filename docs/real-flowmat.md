@@ -9,7 +9,7 @@ The CI tests make FlowMat up (`web/e2e/fake-flowmat.mjs`, `FakeFlowMat`). This r
 
 It takes about a minute and needs Docker, Java 21 and Node 22. It starts two Postgres containers and a Redis on free ports, FlowMat with its demo data, this service and its screens on one origin, and removes them at the end. It reads no `.env` and uses no other database. It is not in CI, because it builds FlowMat. Set `CHROMIUM_PATH` to use a browser that is already installed.
 
-- `web/e2e-real/flowmat.spec.ts`: sign-in and a reload on the one-use refresh cookie, equipment hours without FlowMat's holiday, items copied, a routing approved, a job started, paused with a reason and finished with defects, a viewer refused, FlowMat hanging while a press is sent, sign-out.
+- `web/e2e-real/flowmat.spec.ts`: sign-in and a reload on the one-use refresh cookie, equipment hours and people's hours without FlowMat's holiday, a clock-in, a viewer kept from attendance and wages, items copied, a routing approved, a job started, paused with a reason and finished with defects, a viewer refused, FlowMat hanging while a press is sent, sign-out.
 - `web/e2e-real/contract.spec.ts`: every field the service reads of FlowMat's answers, and FlowMat's refusals.
 
 ## First run: 2027-01-01, FlowMat `dev` at `d81556b`
