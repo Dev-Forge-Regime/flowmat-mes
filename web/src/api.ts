@@ -1,94 +1,29 @@
-/** Calls to this service (/mes-api) and to FlowMat (/api), which signs people in and knows the projects. */
+import { ApiError, send, session } from './session'
 
-export class ApiError extends Error {
-  /** 0 when no answer came: it is not known whether the request was carried out. */
-  readonly status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
+/** Calls to this service (/mes-api) and to FlowMat (/api), which knows the projects. */
 
-export const NO_ANSWER = '서버에 닿지 않습니다. 연결을 확인하세요.'
-
-// In memory only, like FlowMat's own screens. After a reload the refresh cookie brings a new one.
-let accessToken: string | null = null
 let onSignedOut: () => void = () => {}
 
 export function whenSignedOut(listener: () => void) {
   onSignedOut = listener
 }
 
-async function send(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
-  let response: Response
-  try {
-    response = await fetch(url, {
-      method,
-      credentials: 'same-origin',
-      headers: {
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    throw new ApiError(0, NO_ANSWER)
-  }
-  const envelope = (await response.json().catch(() => null)) as { success: boolean; data: unknown; message: string | null } | null
-  if (!response.ok || !envelope?.success) {
-    // A gateway's own page is no answer from the service either.
-    const status = envelope ? response.status : 0
-    throw new ApiError(status, envelope?.message || (status === 0 ? NO_ANSWER : `요청이 거절됐습니다(${response.status}).`))
-  }
-  return envelope.data
-}
-
-let refreshing: Promise<boolean> | null = null
-
-/** A new access token from FlowMat's refresh cookie; false when there is no session to go on with. */
-export function refresh(): Promise<boolean> {
-  refreshing ??= (async () => {
-    try {
-      const csrf = (await send('GET', '/api/auth/csrf')) as string
-      accessToken = null
-      const tokens = (await send('POST', '/api/auth/refresh', undefined, { 'X-XSRF-TOKEN': csrf })) as { accessToken: string }
-      accessToken = tokens.accessToken
-      return true
-    } catch {
-      return false
-    }
-  })().finally(() => {
-    refreshing = null
-  })
-  return refreshing
-}
-
-export async function signIn(userIdOrEmail: string, password: string) {
-  const tokens = (await send('POST', '/api/auth/login', { userIdOrEmail, password })) as { accessToken: string }
-  accessToken = tokens.accessToken
-}
-
-export async function signOut() {
-  try {
-    const csrf = (await send('GET', '/api/auth/csrf')) as string
-    await send('POST', '/api/auth/logout', undefined, { 'X-XSRF-TOKEN': csrf })
-  } finally {
-    accessToken = null
-    onSignedOut()
-  }
+function sendAsCaller(method: string, url: string, body?: unknown) {
+  const token = session.accessToken()
+  return send(method, url, body, token ? { Authorization: `Bearer ${token}` } : {})
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   try {
-    return (await send(method, url, body)) as T
+    return (await sendAsCaller(method, url, body)) as T
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error
-    if (!(await refresh())) {
+    // When the new token cannot be fetched for lack of an answer, this throws that and the person stays signed in.
+    if (!(await session.renew())) {
       onSignedOut()
       throw error
     }
-    return (await send(method, url, body)) as T
+    return (await sendAsCaller(method, url, body)) as T
   }
 }
 

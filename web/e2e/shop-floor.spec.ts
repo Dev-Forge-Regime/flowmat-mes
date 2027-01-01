@@ -1,3 +1,4 @@
+import { AxeBuilder } from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
 let count = 0
@@ -27,6 +28,7 @@ async function makeJob(page: Page, steps: string[]) {
     await step.getByLabel('작업장').fill('1라인')
     await step.getByLabel('작업 시간(분)').fill('30')
   }
+  await looksRight(page)
   await page.getByRole('button', { name: '저장하고 승인' }).click()
   await expect(page.getByRole('status')).toHaveText('승인했습니다.')
 
@@ -46,7 +48,8 @@ async function openTask(page: Page, code: string, step: string) {
   return page.getByRole('region', { name: '고른 작업' })
 }
 
-async function noSidewaysScroll(page: Page) {
+/** Nothing makes the page scroll sideways, and axe finds no accessibility problem. */
+async function looksRight(page: Page) {
   const wide = await page.evaluate(() => {
     const width = document.documentElement.clientWidth
     if (document.documentElement.scrollWidth <= width) return []
@@ -54,6 +57,8 @@ async function noSidewaysScroll(page: Page) {
       .map((one) => `${one.tagName}.${one.className} ${Math.round(one.getBoundingClientRect().right)}`)
   })
   expect(wide, 'elements wider than the screen').toEqual([])
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((one) => `${one.id}: ${one.nodes.map((node) => node.html).join(' ')}`)).toEqual([])
 }
 
 for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true], ['desk', 1280, 800, false]] as const) {
@@ -62,13 +67,13 @@ for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet'
     await signIn(page)
     if (dark) await page.getByRole('button', { name: '어둡게' }).click()
     const code = await makeJob(page, ['절단', '조립'])
-    await noSidewaysScroll(page)
+    await looksRight(page)
     await page.screenshot({ path: info.outputPath('board.png') })
 
     const task = await openTask(page, code, '절단')
     await task.getByRole('button', { name: '시작' }).click()
     await expect(task.getByText('하는 중')).toBeVisible()
-    await noSidewaysScroll(page)
+    await looksRight(page)
     await page.screenshot({ path: info.outputPath('task.png') })
 
     await task.getByRole('button', { name: '수량 적기' }).click()
@@ -76,6 +81,7 @@ for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet'
     for (const key of ['4', '0']) await dialog.getByRole('button', { name: key, exact: true }).click()
     await dialog.getByRole('textbox', { name: '불량' }).click()
     await dialog.getByRole('button', { name: '2', exact: true }).click()
+    await looksRight(page)
     await page.screenshot({ path: info.outputPath('quantity.png') })
     await dialog.getByRole('button', { name: '적기' }).click()
     await task.getByRole('button', { name: '멈춤' }).click()
@@ -143,4 +149,19 @@ test('a reload keeps the session, and an editor cannot approve', async ({ page }
   await expect(page.getByText('승인하지 못했습니다. 프로젝트 소유자만')).toBeVisible()
   await page.getByRole('button', { name: '로그아웃' }).click()
   await expect(page.getByLabel('비밀번호')).toBeVisible()
+})
+
+test('a lost connection while the sign-in is renewed does not sign anyone out', async ({ page }) => {
+  await signIn(page)
+  await page.route('**/mes-api/**', (route) => route.fulfill({ status: 401, json: { success: false, data: null, message: '만료' } }))
+  await page.route('**/api/auth/refresh', (route) => route.abort())
+  await page.getByRole('link', { name: '현황' }).click()
+  await expect(page.getByRole('alert')).toContainText('서버에 닿지 않습니다')
+  await expect(page.getByLabel('비밀번호')).toBeHidden()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: '다시 시도' })).toBeVisible()
+  await page.unrouteAll()
+  await page.getByRole('button', { name: '다시 시도' }).click()
+  await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
 })

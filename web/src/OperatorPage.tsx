@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Job, type Press } from './api'
+import { api, type Job, type Press } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
+import { ApiError } from './session'
 import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
 
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '지움']

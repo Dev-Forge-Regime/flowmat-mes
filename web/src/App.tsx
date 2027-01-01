@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, refresh, signIn, signOut, whenSignedOut, type Project } from './api'
+import { api, whenSignedOut, type Project } from './api'
 import { BoardPage } from './BoardPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
 import { RoutingPage } from './RoutingPage'
+import { session } from './session'
 
 const PAGES = [
   ['work', '작업'],
@@ -18,15 +19,26 @@ function pageOf(hash: string): Page {
 }
 
 export function App() {
-  const [state, setState] = useState<'starting' | 'out' | 'in'>('starting')
+  const [state, setState] = useState<'starting' | 'out' | 'in' | 'unknown'>('starting')
 
+  const start = useCallback(() => {
+    session.renew().then((restored) => setState(restored ? 'in' : 'out'), () => setState('unknown'))
+  }, [])
   useEffect(() => {
     whenSignedOut(() => setState('out'))
-    void refresh().then((restored) => setState(restored ? 'in' : 'out'))
-  }, [])
+    start()
+  }, [start])
 
-  if (state === 'starting') return <p className="empty">여는 중…</p>
-  return state === 'out' ? <SignIn onDone={() => setState('in')} /> : <Shell />
+  if (state === 'starting') return <main><p className="empty">여는 중…</p></main>
+  if (state === 'unknown') {
+    return (
+      <main className="empty stack">
+        <p role="alert">서버에 닿지 않습니다. 연결을 확인하세요.</p>
+        <button className="primary big" onClick={start}>다시 시도</button>
+      </main>
+    )
+  }
+  return state === 'out' ? <SignIn onDone={() => setState('in')} /> : <Shell onSignedOut={() => setState('out')} />
 }
 
 function SignIn({ onDone }: { onDone: () => void }) {
@@ -39,7 +51,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      await signIn(String(form.get('user')), String(form.get('password')))
+      await session.signIn(String(form.get('user')), String(form.get('password')))
       onDone()
     } catch (problem) {
       setError(messageOf(problem))
@@ -61,7 +73,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
   )
 }
 
-function Shell() {
+function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const [page, setPage] = useState<Page>(() => pageOf(location.hash))
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -99,7 +111,7 @@ function Shell() {
             </select>
           )}
           <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '밝게' : '어둡게'}</button>
-          <button onClick={() => void signOut().catch(() => {})}>로그아웃</button>
+          <button onClick={() => session.signOut().then(onSignedOut, (problem: unknown) => setError(`로그아웃하지 못했습니다. ${messageOf(problem)}`))}>로그아웃</button>
         </div>
       </header>
       <main>

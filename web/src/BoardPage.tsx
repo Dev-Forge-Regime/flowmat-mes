@@ -44,7 +44,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
               {job.status === 'open' && <button className="danger" onClick={() => setCancelling(job)}>작업 취소</button>}
             </div>
             <p className="muted">{job.workDate} · 목표 {number(job.targetQuantity)} {job.unitCode}{job.note && ` · ${job.note}`}</p>
-            <div className="scroll">
+            <div className="scroll" role="region" aria-label={`${job.jobNo}번 단계`} tabIndex={0}>
               <table>
                 <thead><tr><th>단계</th><th>상태</th><th className="num">양품</th><th className="num">불량</th><th className="num">일한 시간</th><th className="num">표준</th><th><span className="hidden">고치기</span></th></tr></thead>
                 <tbody>
