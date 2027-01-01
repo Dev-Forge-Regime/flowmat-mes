@@ -22,6 +22,7 @@ public class JobStepEvent {
     private String eventKind;
     private BigDecimal goodQuantity;
     private BigDecimal defectQuantity;
+    private String reasonId;
     private String userId;
     private OffsetDateTime happenedAt;
 }

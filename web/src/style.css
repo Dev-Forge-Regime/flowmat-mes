@@ -93,6 +93,10 @@ table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 th, td { text-align: left; padding: 6px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
 thead th { border-top: 0; color: var(--muted); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+.meter { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
+.inline { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1 1 160px; width: auto; }
+summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
 .revisions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .revisions button { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 14px; white-space: normal; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }

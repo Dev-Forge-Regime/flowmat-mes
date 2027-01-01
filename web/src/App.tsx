@@ -3,12 +3,14 @@ import { api, whenSignedOut, type Project } from './api'
 import { BoardPage } from './BoardPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
+import { ReasonPage } from './ReasonPage'
 import { RoutingPage } from './RoutingPage'
 import { session } from './session'
 
 const PAGES = [
   ['work', '작업'],
   ['board', '현황'],
+  ['reasons', '사유'],
   ['routings', '공정 순서'],
 ] as const
 
@@ -119,6 +121,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {projects?.length === 0 && <p className="empty">들어가 있는 프로젝트가 없습니다. FlowMat에서 프로젝트를 만들거나 초대를 받으세요.</p>}
         {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
       </main>
     </>

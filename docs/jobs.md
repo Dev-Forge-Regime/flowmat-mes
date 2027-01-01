@@ -13,6 +13,9 @@ A job is one item to make on a day, by the routing revision approved for that da
 | JB7 | Steps may overlap: a later step can start before an earlier one is done | |
 | JB8 | A job is done when all its steps are. An open job is cancelled with a reason, and only while nobody is working on it | 400, 409 |
 | JB9 | Members read; editors create, work and cancel | 403 |
+| JB10 | `pause` and defective quantities may carry a reason from the project's list; a press without one still counts, as "no reason" | 400 when the reason is of the other kind or not on the list |
+| JB11 | Reasons are switched off, never removed. Editors keep the list | 403 |
+| JB12 | A pause lasts from its press to the step's next `start` or `finish`, nights and breaks included. It counts on the day it began | |
 
 Presses are kept in `job_step_event` and never changed. Changes to one job are serialized by a lock on its row.
 
@@ -27,8 +30,10 @@ Presses are kept in `job_step_event` and never changed. Changes to one job are s
 | GET | `/api/jobs?projectId=&upTo=` | Open jobs planned up to a day (today by default) and those finished today |
 | POST | `/api/jobs` | Create: `requestId`, `projectId`, `itemId`, `targetQuantity`, `workDate`, `note` |
 | POST | `/api/jobs/{jobId}/cancel` | Cancel: `reason` |
-| POST | `/api/job-steps/{jobStepId}/events` | Press: `requestId`, `kind`, `goodQuantity`, `defectQuantity` |
+| POST | `/api/job-steps/{jobStepId}/events` | Press: `requestId`, `kind`, `goodQuantity`, `defectQuantity`, `reasonId` |
+| GET, PUT | `/api/reasons` | List (`projectId`); add or switch one: `projectId`, `kind` (`pause`, `defect`), `name`, `active` |
+| GET | `/api/reasons/totals?projectId=&from=&to=` | Minutes paused and defective quantity by reason, largest first; the last 7 days by default |
 
 ## Not decided
 
-Reasons for pauses and defects, required checks before finishing, and who is working on a shared terminal come later in the [order of work](benchmark.md#order-of-work).
+Required checks before finishing, and who is working on a shared terminal come later in the [order of work](benchmark.md#order-of-work).

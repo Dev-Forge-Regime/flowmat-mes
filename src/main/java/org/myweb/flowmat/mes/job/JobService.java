@@ -20,6 +20,8 @@ import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.item.Item;
 import org.myweb.flowmat.mes.item.ItemRepository;
+import org.myweb.flowmat.mes.reason.Reason;
+import org.myweb.flowmat.mes.reason.ReasonRepository;
 import org.myweb.flowmat.mes.routing.RoutingRevision;
 import org.myweb.flowmat.mes.routing.RoutingRevisionRepository;
 import org.myweb.flowmat.mes.routing.RoutingStep;
@@ -41,6 +43,7 @@ public class JobService {
     private final RoutingRevisionRepository revisions;
     private final RoutingStepRepository routingSteps;
     private final ItemRepository items;
+    private final ReasonRepository reasons;
     private final ProjectAccess access;
     private final SignIn signIn;
     private final IdGenerator ids;
@@ -49,14 +52,15 @@ public class JobService {
     private final TransactionTemplate writing;
 
     public JobService(JobRepository jobs, JobStepRepository steps, JobStepEventRepository events, RoutingRevisionRepository revisions,
-                      RoutingStepRepository routingSteps, ItemRepository items, ProjectAccess access, SignIn signIn, IdGenerator ids,
-                      @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
+                      RoutingStepRepository routingSteps, ItemRepository items, ReasonRepository reasons, ProjectAccess access, SignIn signIn,
+                      IdGenerator ids,                      @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
         this.jobs = jobs;
         this.steps = steps;
         this.events = events;
         this.revisions = revisions;
         this.routingSteps = routingSteps;
         this.items = items;
+        this.reasons = reasons;
         this.access = access;
         this.signIn = signIn;
         this.ids = ids;
@@ -162,12 +166,13 @@ public class JobService {
         }
         BigDecimal good = quantity(kind, request.goodQuantity(), "양품");
         BigDecimal defect = quantity(kind, request.defectQuantity(), "불량");
+        String reasonId = Input.optional(request.reasonId(), "사유", 50);
         return writing.execute(status -> {
             Job job = jobs.lock(steps.findJobId(jobStepId).orElseThrow(JobService::notFound)).orElseThrow(JobService::notFound);
             JobStepEvent earlier = events.findByJobStepIdAndRequestId(jobStepId, requestId).orElse(null);
             if (earlier != null) {
                 if (!earlier.getEventKind().equals(kind) || earlier.getGoodQuantity().compareTo(good) != 0
-                    || earlier.getDefectQuantity().compareTo(defect) != 0) {
+                    || earlier.getDefectQuantity().compareTo(defect) != 0 || !Objects.equals(earlier.getReasonId(), reasonId)) {
                     throw new BusinessException(ErrorCode.CONFLICT, "같은 요청 번호로 다른 일을 이미 기록했습니다.");
                 }
                 return response(job);
@@ -175,12 +180,13 @@ public class JobService {
             if (Job.CANCELLED.equals(job.getJobStatus())) {
                 throw new BusinessException(ErrorCode.CONFLICT, "취소한 작업입니다.");
             }
+            requireReason(job.getProjectId(), reasonId, kind, defect);
             JobStep step = steps.findById(jobStepId).orElseThrow(JobService::notFound);
             OffsetDateTime now = OffsetDateTime.now();
             apply(step, kind, good, defect, now);
             step.setLastUserId(actor);
             steps.saveAndFlush(step);
-            record(step, requestId, kind, good, defect, actor, now);
+            record(step, requestId, kind, good, defect, reasonId, actor, now);
             boolean done = steps.findAllByJobIdInOrderByStepNo(List.of(job.getJobId())).stream()
                 .allMatch(one -> JobStep.DONE.equals(one.getStepStatus()));
             if (done != Job.DONE.equals(job.getJobStatus())) {
@@ -190,6 +196,19 @@ public class JobService {
             }
             return response(job);
         });
+    }
+
+    /** One of the project's reasons of the kind the press takes. A switched-off one still counts: the press may be an old one. */
+    private void requireReason(String projectId, String reasonId, String kind, BigDecimal defect) {
+        if (reasonId == null) {
+            return;
+        }
+        String takes = "pause".equals(kind) ? Reason.PAUSE : defect.signum() != 0 ? Reason.DEFECT : null;
+        if (takes == null) {
+            throw Input.bad("이 기록은 사유를 받지 않습니다.");
+        }
+        reasons.findById(reasonId).filter(one -> projectId.equals(one.getProjectId()) && takes.equals(one.getReasonKind()))
+            .orElseThrow(() -> Input.bad("목록에 없는 사유입니다."));
     }
 
     private static BigDecimal quantity(String kind, BigDecimal value, String label) {
@@ -248,13 +267,15 @@ public class JobService {
         }
     }
 
-    private void record(JobStep step, String requestId, String kind, BigDecimal good, BigDecimal defect, String actor, OffsetDateTime now) {
+    private void record(JobStep step, String requestId, String kind, BigDecimal good, BigDecimal defect, String reasonId, String actor,
+                        OffsetDateTime now) {
         JobStepEvent event = new JobStepEvent();
         event.setJobStepId(step.getJobStepId());
         event.setRequestId(requestId);
         event.setEventKind(kind);
         event.setGoodQuantity(good);
         event.setDefectQuantity(defect);
+        event.setReasonId(reasonId);
         event.setUserId(actor);
         event.setHappenedAt(now);
         events.saveAndFlush(event);

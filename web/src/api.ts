@@ -68,7 +68,15 @@ export type Press = {
   kind: 'start' | 'pause' | 'report' | 'finish' | 'correct' | 'reopen'
   goodQuantity?: number
   defectQuantity?: number
+  reasonId?: string | null
 }
+
+export type ReasonKind = 'pause' | 'defect'
+
+export type Reason = { reasonId: string; kind: ReasonKind; name: string; active: boolean }
+
+/** Minutes for pauses, pieces for defects. A null name is what was recorded without a reason. */
+export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number }
 
 export type Item = {
   itemId: string
@@ -154,6 +162,11 @@ export const api = {
     call<Job>('POST', '/mes-api/jobs', body),
   cancelJob: (jobId: string, reason: string) => call<Job>('POST', `/mes-api/jobs/${jobId}/cancel`, { reason }),
   press: (jobStepId: string, press: Press) => call<Job>('POST', `/mes-api/job-steps/${jobStepId}/events`, press),
+
+  reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
+  putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),
+  reasonTotals: (projectId: string, from: string, to: string) =>
+    call<{ pauses: ReasonTotal[]; defects: ReasonTotal[] }>('GET', `/mes-api/reasons/totals?${query({ projectId, from, to })}`),
 
   items: (projectId: string) => call<Item[]>('GET', `/mes-api/items?${query({ projectId })}`),
   addItem: (body: { projectId: string; itemCode: string; itemName: string; unitCode: string; lotManaged: boolean }) =>
