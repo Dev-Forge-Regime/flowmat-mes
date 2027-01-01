@@ -8,8 +8,8 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.myweb.flowmat.mes.equipment.api.dto.response.EquipmentTodayResponse;
+import org.myweb.flowmat.mes.equipment.domain.entity.Equipment;
 import org.myweb.flowmat.mes.equipment.domain.entity.EquipmentDowntime;
-import org.myweb.flowmat.mes.equipment.repository.EquipmentDowntimeRepository;
 import org.myweb.flowmat.mes.equipment.repository.EquipmentRepository;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
@@ -22,7 +22,6 @@ public class EquipmentTodayService {
     private static final int DAYS_AHEAD = 7;
 
     private final EquipmentRepository equipment;
-    private final EquipmentDowntimeRepository downtimes;
     private final EquipmentScheduleService schedules;
     private final ProjectAccess access;
     private final ProjectCalendar calendar;
@@ -34,13 +33,19 @@ public class EquipmentTodayService {
         LocalDate today = calendar.today(projectId);
         LocalDate nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
         OffsetDateTime now = OffsetDateTime.now(zone);
-        return equipment.findAllByProjectIdAndDeletedYnOrderByCreatedAtDesc(projectId, "N").stream().map(one -> {
-            List<EquipmentDowntime> ahead = downtimes.findOverlapping(one.getEquipmentId(), now, now.plusDays(DAYS_AHEAD));
+        OffsetDateTime dayStart = start(today, zone);
+        OffsetDateTime weekEnd = start(nextMonday, zone);
+        OffsetDateTime ahead = now.atZoneSameInstant(zone).plusDays(DAYS_AHEAD).toOffsetDateTime();
+        List<Equipment> all = equipment.findAllByProjectIdAndDeletedYnOrderByCreatedAtDesc(projectId, "N");
+        // Seven days from now always reach past Sunday midnight.
+        EquipmentScheduleService.Plans plans = schedules.plans(projectId, all.stream().map(Equipment::getEquipmentId).toList(), dayStart, ahead);
+        return all.stream().map(one -> {
+            List<EquipmentDowntime> down = plans.downtimes(one).stream().filter(each -> each.getEndsAt().isAfter(now)).toList();
             return new EquipmentTodayResponse(one.getEquipmentId(),
-                schedules.window(one, start(today, zone), start(today.plusDays(1), zone)).availableHours(),
-                schedules.window(one, start(today, zone), start(nextMonday, zone)).availableHours(),
-                ahead.stream().filter(down -> !down.getStartsAt().isAfter(now)).findFirst().map(EquipmentTodayService::downtime).orElse(null),
-                ahead.stream().filter(down -> down.getStartsAt().isAfter(now)).findFirst().map(EquipmentTodayService::downtime).orElse(null));
+                plans.window(one, dayStart, start(today.plusDays(1), zone)).availableHours(),
+                plans.window(one, dayStart, weekEnd).availableHours(),
+                down.stream().filter(each -> !each.getStartsAt().isAfter(now)).findFirst().map(EquipmentTodayService::downtime).orElse(null),
+                down.stream().filter(each -> each.getStartsAt().isAfter(now)).findFirst().map(EquipmentTodayService::downtime).orElse(null));
         }).toList();
     }
 

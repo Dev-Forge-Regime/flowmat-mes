@@ -2,6 +2,8 @@ package org.myweb.flowmat.mes.support;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,6 +17,7 @@ import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.identity.flowmat.CallerToken;
 import org.myweb.flowmat.mes.item.ItemSource;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
+import org.myweb.flowmat.mes.project.ProjectMembers;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -22,14 +25,30 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock. What it answered
  * before in the same request it answers again anywhere, as the real one does.
  */
-public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar {
+public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar, ProjectMembers {
     private final Map<String, Map<String, String>> members = new ConcurrentHashMap<>();
     private final Map<String, List<SourceItem>> items = new ConcurrentHashMap<>();
     private final Map<String, Set<LocalDate>> holidays = new ConcurrentHashMap<>();
+    private final Map<String, ZoneId> zones = new ConcurrentHashMap<>();
     private final ThreadLocal<Boolean> allowed = new ThreadLocal<>();
 
     public void member(String projectId, String userId, String role) {
-        members.computeIfAbsent(projectId, id -> new ConcurrentHashMap<>()).put(userId, role);
+        members.computeIfAbsent(projectId, id -> Collections.synchronizedMap(new LinkedHashMap<>())).put(userId, role);
+    }
+
+    public void removeMember(String projectId, String userId) {
+        members.get(projectId).remove(userId);
+    }
+
+    /** The project is gone, as after FlowMat deleted it. */
+    public void forget(String projectId) {
+        members.remove(projectId);
+        zones.remove(projectId);
+        holidays.remove(projectId);
+    }
+
+    public void zone(String projectId, String zoneId) {
+        zones.put(projectId, ZoneId.of(zoneId));
     }
 
     public void items(String projectId, SourceItem... some) {
@@ -77,7 +96,7 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCa
     @Override
     public ZoneId zone(String projectId) {
         ask("calendar");
-        return ZoneId.of("Asia/Seoul");
+        return zones.getOrDefault(projectId, ZoneId.of("Asia/Seoul"));
     }
 
     @Override
@@ -94,6 +113,35 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCa
         } else {
             days.remove(LocalDate.parse(day));
         }
+    }
+
+    @Override
+    public boolean canRead(String projectId, String userId) {
+        return readers(projectId).contains(userId);
+    }
+
+    @Override
+    public String ownerOf(String projectId) {
+        ask("members");
+        Map<String, String> roles = members.getOrDefault(projectId, Map.of());
+        synchronized (roles) {
+            return roles.entrySet().stream().filter(one -> "owner".equals(one.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);
+        }
+    }
+
+    @Override
+    public List<String> readers(String projectId) {
+        ask("members");
+        Map<String, String> roles = members.getOrDefault(projectId, Map.of());
+        synchronized (roles) {
+            return roles.entrySet().stream().sorted((one, other) -> Boolean.compare("owner".equals(other.getValue()), "owner".equals(one.getValue())))
+                .map(Map.Entry::getKey).toList();
+        }
+    }
+
+    @Override
+    public void prepareMembers(String projectId) {
+        ask("members");
     }
 
     /** For a test that holds a transaction of its own open around a request, to make another one wait. */

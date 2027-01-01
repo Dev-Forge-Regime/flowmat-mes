@@ -1,15 +1,14 @@
 package org.myweb.flowmat.mes.identity.flowmat;
 
-import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
+import org.myweb.flowmat.mes.project.FlowMatProjectMembers;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Sign-in and project access from FlowMat's API, by FlowMat's own rules: {@code GET /users/me} for who is signed in;
@@ -25,6 +24,7 @@ public class FlowMatIdentity implements SignIn, ProjectAccess {
     private static final Set<String> OWNERS = Set.of("owner");
 
     private final FlowMatClient flowMat;
+    private final FlowMatProjectMembers members;
 
     @Override
     public String requireUserId() {
@@ -75,19 +75,6 @@ public class FlowMatIdentity implements SignIn, ProjectAccess {
     }
 
     private String role(String projectId) {
-        String key = "mes.role." + projectId;
-        if (CallerToken.remembered(key).orElse(null) instanceof String role) {
-            return role;
-        }
-        String userId = requireUserId();
-        String role = "";
-        for (JsonNode member : flowMat.get("/project-members?projectId={projectId}", projectId)) {
-            if (userId.equals(member.path("userId").asString(""))) {
-                role = member.path("projectRole").asString("").toLowerCase(Locale.ROOT);
-                break;
-            }
-        }
-        CallerToken.remember(key, role);
-        return role;
+        return members.roleOf(projectId, requireUserId()).orElse("");
     }
 }

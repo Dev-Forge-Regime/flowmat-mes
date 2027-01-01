@@ -26,6 +26,7 @@ import org.myweb.flowmat.mes.identity.flowmat.FlowMatIdentity;
 import org.myweb.flowmat.mes.item.ItemSource.SourceItem;
 import org.myweb.flowmat.mes.item.flowmat.FlowMatItemSource;
 import org.myweb.flowmat.mes.project.FlowMatProjectCalendar;
+import org.myweb.flowmat.mes.project.FlowMatProjectMembers;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -51,7 +52,7 @@ class FlowMatHttpTest {
         server.start();
         client = new FlowMatClient(RestClient.builder(), new JsonMapper(), "http://127.0.0.1:" + server.getAddress().getPort(),
             Duration.ofSeconds(1), Duration.ofSeconds(2));
-        identity = new FlowMatIdentity(client);
+        identity = new FlowMatIdentity(client, new FlowMatProjectMembers(client));
         signIn("Bearer token-of-kim");
         replies.put("/users/me", ok("{\"userId\":\"kim\"}"));
         replies.put("/projects/p1/edition", ok("{\"erp\":false,\"mes\":true,\"flow\":true}"));
@@ -137,6 +138,19 @@ class FlowMatHttpTest {
         replies.put("/holidays?projectId=p2", ok("[{\"date\":\"soon\"}]"));
         assertThat(calendar.zone("p2")).isEqualTo(ZoneId.of("Asia/Seoul"));
         assertThat(refusal(() -> calendar.holidays("p2", LocalDate.MIN, LocalDate.MAX))).isEqualTo(ErrorCode.BAD_GATEWAY);
+    }
+
+    @Test
+    void membersAreAskedOnceWithTheOwnerFirst() {
+        replies.put("/project-members?projectId=p1", ok("[{\"userId\":\"kim\",\"projectRole\":\"editor\",\"memberStatus\":\"active\"},"
+            + "{\"userId\":\"lee\",\"projectRole\":\"OWNER\"},{\"userId\":\"park\",\"projectRole\":\"viewer\",\"memberStatus\":\"removed\"}]"));
+        FlowMatProjectMembers members = new FlowMatProjectMembers(client);
+        members.prepareMembers("p1");
+        assertThat(members.readers("p1")).containsExactly("lee", "kim");
+        assertThat(members.ownerOf("p1")).isEqualTo("lee");
+        assertThat(members.canRead("p1", "kim")).isTrue();
+        assertThat(members.canRead("p1", "park")).isFalse();
+        assertThat(asked).containsExactly("/project-members?projectId=p1");
     }
 
     private void newRequest(String role) {

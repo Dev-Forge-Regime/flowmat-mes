@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.myweb.flowmat.mes.equipment.api.dto.request.EquipmentCalendarRequest;
@@ -305,7 +306,11 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
     private List<Version> versions(String equipmentId) {
         Map<String, List<EquipmentCalendar>> rows = calendarRepository.findAllByEquipmentIdOrderByShiftStartAscShiftIdAsc(equipmentId)
             .stream().collect(Collectors.groupingBy(EquipmentCalendar::getScheduleId));
-        return scheduleRepository.findAllByEquipmentId(equipmentId).stream()
+        return versions(scheduleRepository.findAllByEquipmentId(equipmentId), rows);
+    }
+
+    private static List<Version> versions(List<EquipmentSchedule> schedules, Map<String, List<EquipmentCalendar>> rows) {
+        return schedules.stream()
             .sorted(EARLIEST_FIRST)
             .map(schedule -> new Version(schedule.getScheduleId(), schedule.getEffectiveFrom(),
                 rows.getOrDefault(schedule.getScheduleId(), List.of())))
@@ -670,12 +675,61 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
      * window at most {@link #LONGEST_WINDOW} long.
      */
     public Availability window(Equipment equipment, OffsetDateTime from, OffsetDateTime to) {
+        return window(versions(equipment.getEquipmentId()), equipment, ownDays(equipment), downtimeRepository.findOverlapping(
+            equipment.getEquipmentId(), from, to), from, to);
+    }
+
+    /** Calendars, days of their own and downtime of much equipment, each read once (docs/equipment.md "One query set"). */
+    public final class Plans {
+        private final Map<String, List<Version>> versions;
+        private final Map<String, List<EquipmentDayOverride>> days;
+        private final Map<String, List<EquipmentDowntime>> downtimes;
+
+        private Plans(Collection<String> equipmentIds, LocalDate firstDay, LocalDate lastDay, OffsetDateTime from, OffsetDateTime to) {
+            Map<String, List<EquipmentCalendar>> rows = calendarRepository.findAllByEquipmentIdInOrderByShiftStartAscShiftIdAsc(equipmentIds)
+                .stream().collect(Collectors.groupingBy(EquipmentCalendar::getScheduleId));
+            versions = scheduleRepository.findAllByEquipmentIdIn(equipmentIds).stream()
+                .collect(Collectors.groupingBy(EquipmentSchedule::getEquipmentId,
+                    Collectors.collectingAndThen(Collectors.toList(), schedules -> versions(schedules, rows))));
+            // A night shift of the day before runs into the first day.
+            days = dayOverrideRepository.findAllByEquipmentIdInAndOverrideDateBetween(equipmentIds, firstDay.minusDays(1), lastDay).stream()
+                .collect(Collectors.groupingBy(EquipmentDayOverride::getEquipmentId));
+            downtimes = downtimeRepository.findOverlapping(equipmentIds, from, to).stream()
+                .collect(Collectors.groupingBy(EquipmentDowntime::getEquipmentId));
+        }
+
+        /** As {@link EquipmentScheduleService#window}; the window must lie within what was read. */
+        public Availability window(Equipment equipment, OffsetDateTime from, OffsetDateTime to) {
+            List<EquipmentDayOverride> own = days.getOrDefault(equipment.getEquipmentId(), List.of());
+            return EquipmentScheduleService.this.window(versions.getOrDefault(equipment.getEquipmentId(), List.of()), equipment,
+                (first, last) -> own.stream().filter(day -> !day.getOverrideDate().isBefore(first) && !day.getOverrideDate().isAfter(last)).toList(),
+                downtimes(equipment), from, to);
+        }
+
+        /** Live downtime that overlaps what was read, earliest first. */
+        public List<EquipmentDowntime> downtimes(Equipment equipment) {
+            return downtimes.getOrDefault(equipment.getEquipmentId(), List.of());
+        }
+    }
+
+    /** What {@link Plans} needs for the days from {@code from} up to {@code to}, with no access check. */
+    public Plans plans(String projectId, Collection<String> equipmentIds, OffsetDateTime from, OffsetDateTime to) {
+        ZoneId zone = zone(projectId);
+        return new Plans(equipmentIds, from.atZoneSameInstant(zone).toLocalDate(), to.atZoneSameInstant(zone).toLocalDate(), from, to);
+    }
+
+    private BiFunction<LocalDate, LocalDate, List<EquipmentDayOverride>> ownDays(Equipment equipment) {
+        return (first, last) -> dayOverrideRepository.findAllByEquipmentIdAndOverrideDateBetween(equipment.getEquipmentId(), first, last);
+    }
+
+    private Availability window(List<Version> versions, Equipment equipment, BiFunction<LocalDate, LocalDate, List<EquipmentDayOverride>> ownDays,
+                                List<EquipmentDowntime> downtimes, OffsetDateTime from, OffsetDateTime to) {
         Instant start = from.toInstant();
         Instant end = to.toInstant();
-        Shifts shifts = shifts(versions(equipment.getEquipmentId()), equipment, start, end);
+        Shifts shifts = shifts(versions, equipment, ownDays, start, end);
         boolean calendarSet = shifts.calendarSet();
         List<Span> working = calendarSet ? merge(shifts.spans()) : List.of(new Span(start, end));
-        List<Span> down = merge(downtimeRepository.findOverlapping(equipment.getEquipmentId(), from, to).stream()
+        List<Span> down = merge(downtimes.stream()
             .map(downtime -> clip(downtime.getStartsAt().toInstant(), downtime.getEndsAt().toInstant(), start, end))
             .filter(span -> span != null)
             .toList());
@@ -731,7 +785,7 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
             ZoneId zone = zone(equipment.getProjectId());
             Instant start = from.toInstant();
             Instant end = to.toInstant();
-            Shifts shifts = shifts(versions(equipment.getEquipmentId()), equipment, start, end);
+            Shifts shifts = shifts(versions(equipment.getEquipmentId()), equipment, ownDays(equipment), start, end);
             List<Span> stretches;
             if (!shifts.calendarSet()) {
                 stretches = List.of(new Span(start, end));
@@ -758,7 +812,7 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
     private List<Span> available(Equipment equipment, OffsetDateTime from, OffsetDateTime to) {
         Instant start = from.toInstant();
         Instant end = to.toInstant();
-        Shifts shifts = shifts(versions(equipment.getEquipmentId()), equipment, start, end);
+        Shifts shifts = shifts(versions(equipment.getEquipmentId()), equipment, ownDays(equipment), start, end);
         List<Span> working = shifts.calendarSet() ? merge(shifts.spans()) : List.of(new Span(start, end));
         return lessDowntime(working, equipment, from, to);
     }
@@ -799,7 +853,8 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
      * calendar's, holiday or not (D4). Each date takes the shifts of the version that applies on it; a date without a
      * calendar runs around the clock, with no holidays or own shifts (ADR-014 decisions 2, 3, 5).
      */
-    private Shifts shifts(List<Version> versions, Equipment equipment, Instant start, Instant end) {
+    private Shifts shifts(List<Version> versions, Equipment equipment, BiFunction<LocalDate, LocalDate, List<EquipmentDayOverride>> ownDays,
+                          Instant start, Instant end) {
         if (versions.stream().allMatch(version -> version.rows().isEmpty())) {
             return new Shifts(List.of(), List.of(), List.of(), false);
         }
@@ -807,8 +862,7 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
         LocalDate first = start.atZone(zone).toLocalDate().minusDays(1);
         LocalDate last = end.atZone(zone).toLocalDate();
         Set<LocalDate> holidays = projectCalendar.holidays(equipment.getProjectId(), first, last);
-        Map<LocalDate, List<DayShift>> ownShifts = dayOverrideRepository
-            .findAllByEquipmentIdAndOverrideDateBetween(equipment.getEquipmentId(), first, last).stream()
+        Map<LocalDate, List<DayShift>> ownShifts = ownDays.apply(first, last).stream()
             .collect(Collectors.toMap(EquipmentDayOverride::getOverrideDate, override -> dayShifts(override.getShifts())));
         List<Span> shifts = new ArrayList<>();
         List<Span> open = new ArrayList<>();
