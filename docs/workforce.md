@@ -10,6 +10,12 @@ Under `/api/projects/{projectId}`, with the HTTP contract and numbers of FlowMat
 - `/workers/{userId}/attendance`: clock in, clock out, cancel with a reason
 - `/workers/{userId}/labor-rates`, `/labor-premiums`, `/workers/{userId}/labor-premiums`, `/workers/{userId}/attendance-pay`: hourly rates, premiums and the pay they give
 
+## Screen
+
+**근무** has the caller's own attendance first: one large button for 출근 or 퇴근, the last seven days, cancelling with a reason, and writing down a missed stretch. Below it is everyone's week. People change their own shifts and days off, and the owner anyone's; the owner also sees and records other people's attendance.
+
+A clock-in whose answer is lost goes again with the same `requestId` and time, so it counts once.
+
 ## Who may see and change what
 
 The same as in FlowMat, checked by the services and by FlowMat's own tests:
@@ -30,7 +36,7 @@ Their FlowMat user id and what is listed above, and nothing else. `/project-memb
 
 ## What is not
 
-- A screen. It comes next: a person's own shifts and attendance, and the owner's view of the week.
+- On the screen: hourly rates, premiums and pay, because terminals on the floor are shared; rotas, which are shown and not changed there; dates with shifts of their own; copies and history. People show by id until FlowMat's `/project-members` answers with names.
 - Worked time against attendance, and labor cost of an order. They need production runs (M4).
 
 ## Tests

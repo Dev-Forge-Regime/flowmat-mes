@@ -4,6 +4,7 @@ import { BoardPage } from './BoardPage'
 import { EquipmentPage } from './EquipmentPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
+import { PeoplePage } from './PeoplePage'
 import { ReasonPage } from './ReasonPage'
 import { RoutingPage } from './RoutingPage'
 import { session } from './session'
@@ -14,6 +15,7 @@ const PAGES = [
   ['reasons', '사유'],
   ['routings', '공정 순서'],
   ['equipment', '설비'],
+  ['people', '근무'],
 ] as const
 
 type Page = (typeof PAGES)[number][0]
@@ -126,6 +128,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'equipment' && <EquipmentPage key={project.projectId} projectId={project.projectId} />}
+        {project && userId && page === 'people' && <PeoplePage key={project.projectId} projectId={project.projectId} userId={userId} />}
         {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
       </main>
     </>
