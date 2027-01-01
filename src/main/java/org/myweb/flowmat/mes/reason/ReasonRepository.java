@@ -23,10 +23,11 @@ public interface ReasonRepository extends JpaRepository<Reason, String> {
         BigDecimal getAmount();
     }
 
-    /** Pauses begun in [from, to): how often and how many minutes until the step's next press, or until now. */
+    /** Pauses begun in [from, to): how often and how many minutes until the step's next start or finish,
+     * until the job was cancelled, or until now. */
     @Query(value = """
         select r.reason_id as "reasonId", r.reason_name as "reasonName", count(*) as "times",
-               round(sum(extract(epoch from coalesce(e.ended_at, now()) - e.happened_at)) / 60, 1) as "amount"
+               round(sum(extract(epoch from coalesce(e.ended_at, j.cancelled_at, now()) - e.happened_at)) / 60, 1) as "amount"
         from (select e.*, (
                 select min(n.happened_at) from job_step_event n
                 where n.job_step_id = e.job_step_id and n.job_step_event_id > e.job_step_event_id and n.event_kind in ('start', 'finish')) ended_at

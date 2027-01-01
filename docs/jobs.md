@@ -15,7 +15,7 @@ A job is one item to make on a day, by the routing revision approved for that da
 | JB9 | Members read; editors create, work and cancel | 403 |
 | JB10 | `pause` and defective quantities may carry a reason from the project's list; a press without one still counts, as "no reason" | 400 when the reason is of the other kind or not on the list |
 | JB11 | Reasons are switched off, never removed. Editors keep the list | 403 |
-| JB12 | A pause lasts from its press to the step's next `start` or `finish`, nights and breaks included. It counts on the day it began | |
+| JB12 | A pause lasts from its press to the step's next `start` or `finish`, or until the job is cancelled, nights and breaks included. It counts on the day it began | |
 
 Presses are kept in `job_step_event` and never changed. Changes to one job are serialized by a lock on its row.
 

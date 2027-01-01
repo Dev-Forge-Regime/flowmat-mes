@@ -53,7 +53,7 @@ public class JobService {
 
     public JobService(JobRepository jobs, JobStepRepository steps, JobStepEventRepository events, RoutingRevisionRepository revisions,
                       RoutingStepRepository routingSteps, ItemRepository items, ReasonRepository reasons, ProjectAccess access, SignIn signIn,
-                      IdGenerator ids,                      @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
+                      IdGenerator ids, @Value("${mes.zone:Asia/Seoul}") ZoneId zone, PlatformTransactionManager transactions) {
         this.jobs = jobs;
         this.steps = steps;
         this.events = events;

@@ -88,6 +88,18 @@ class ReasonIntegrationTest extends IntegrationTestSupport {
         assertThat(get("park", "/api/reasons/totals?projectId=" + project + "&from=2027-02-01&to=2027-01-01").status()).isEqualTo(400);
     }
 
+    @Test
+    void cancellingTheJobEndsItsPause() {
+        String parts = reason("pause", "자재 없음");
+        String step = step();
+        press(step, "start", null, null);
+        pause(step, parts, 60);
+        String job = db.queryForObject("select job_id from job_step where job_step_id = ?", String.class, step);
+        assertThat(post("lee", "/api/jobs/" + job + "/cancel", Map.of("reason", "주문 취소")).status()).isEqualTo(200);
+        db.update("update job set cancelled_at = cancelled_at - interval '40 minutes' where job_id = ?", job);
+        assertThat(totals().path("pauses").get(0).path("amount").asInt()).isBetween(20, 21);
+    }
+
     /** A pause that began some minutes ago. */
     private void pause(String step, String reason, int minutes) {
         assertThat(press(step, "pause", null, reason).message()).isEmpty();
