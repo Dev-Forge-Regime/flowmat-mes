@@ -216,7 +216,7 @@ public class RoutingService {
             }
             List<RoutingRevision> overlapping = revisions.findAllByRoutingIdOrderByRevisionNoDesc(draft.getRoutingId()).stream()
                 .filter(one -> one.getRevisionStatus() == RoutingStatus.APPROVED && one.overlaps(draft)).toList();
-            if (!overlapping.isEmpty() && !request.endEarlier()) {
+            if (!overlapping.isEmpty() && !Boolean.TRUE.equals(request.endEarlier())) {
                 throw new BusinessException(ErrorCode.CONFLICT, "승인된 " + label(overlapping) + "과(와) 기간이 겹칩니다."
                     + " 앞 판을 끝내고 승인하거나 이 판의 기간을 바꾸세요.");
             }

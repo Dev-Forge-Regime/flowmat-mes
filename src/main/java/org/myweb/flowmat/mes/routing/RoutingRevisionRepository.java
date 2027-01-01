@@ -18,4 +18,10 @@ public interface RoutingRevisionRepository extends JpaRepository<RoutingRevision
 
     @Query("select t.projectId from RoutingRevision r join Routing t on t.routingId = r.routingId where r.routingRevisionId = :revisionId")
     Optional<String> findProjectId(String revisionId);
+
+    /** The item's approved revisions, whatever their periods. */
+    @Query("""
+        select r from RoutingRevision r join Routing t on t.routingId = r.routingId
+        where t.projectId = :projectId and t.itemId = :itemId and r.revisionStatus = RoutingStatus.APPROVED""")
+    List<RoutingRevision> findApproved(String projectId, String itemId);
 }

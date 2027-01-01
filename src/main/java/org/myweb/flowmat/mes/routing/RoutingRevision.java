@@ -41,7 +41,7 @@ public class RoutingRevision {
         return startsBy(other.effectiveTo) && other.startsBy(effectiveTo);
     }
 
-    boolean covers(LocalDate day) {
+    public boolean covers(LocalDate day) {
         return startsBy(day) && (effectiveTo == null || !effectiveTo.isBefore(day));
     }
 

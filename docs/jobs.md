@@ -1,0 +1,34 @@
+# Jobs
+
+A job is one item to make on a day, by the routing revision approved for that day. Operators press buttons on its steps.
+
+| # | Rule | Otherwise |
+|---|---|---|
+| JB1 | A job is pinned to the revision in force on its day; retiring that revision later does not stop the job | 409 when none is in force |
+| JB2 | A step goes `ready → running ⇄ paused → done` | 409 with where it is now |
+| JB3 | `start` and `pause` take no quantity. `report` adds good and defective quantity. `finish` adds the last of it and needs some in total | 400 |
+| JB4 | `correct` adds or takes away, never below 0. `reopen` puts a finished step back to paused | 400, 409 |
+| JB5 | Every press carries a `requestId`; the same press sent again counts once. Creating a job works the same way | 409 when the content differs |
+| JB6 | Worked time runs only while a step is running | |
+| JB7 | Steps may overlap: a later step can start before an earlier one is done | |
+| JB8 | A job is done when all its steps are. An open job is cancelled with a reason, and only while nobody is working on it | 400, 409 |
+| JB9 | Members read; editors create, work and cancel | 403 |
+
+Presses are kept in `job_step_event` and never changed. Changes to one job are serialized by a lock on its row.
+
+**No stock moves.** Quantities are production records (FlowMat ADR-079 decision 5).
+
+**Not the same as FlowMat's work orders.** FlowMat's work orders and runs stay the live ones for projects that use them, and nothing is copied between the two. A project uses one or the other until the move is planned.
+
+## API
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/jobs?projectId=&upTo=` | Open jobs planned up to a day (today by default) and those finished today |
+| POST | `/api/jobs` | Create: `requestId`, `projectId`, `itemId`, `targetQuantity`, `workDate`, `note` |
+| POST | `/api/jobs/{jobId}/cancel` | Cancel: `reason` |
+| POST | `/api/job-steps/{jobStepId}/events` | Press: `requestId`, `kind`, `goodQuantity`, `defectQuantity` |
+
+## Not decided
+
+Reasons for pauses and defects, required checks before finishing, and who is working on a shared terminal come later in the [order of work](benchmark.md#order-of-work).
