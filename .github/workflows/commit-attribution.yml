@@ -36,4 +36,3 @@ jobs:
             exit 1
           fi
           echo "No AI assistant authors or co-author trailers in ${range[*]}."
-
