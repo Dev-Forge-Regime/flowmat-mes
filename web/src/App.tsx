@@ -72,6 +72,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <label>비밀번호<input name="password" type="password" autoComplete="current-password" required /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="primary big" disabled={busy}>로그인</button>
+        {/* Under a path of its own, FlowMat's screens are at the root: for a Google or Kakao account, a new one or a lost password. */}
+        {import.meta.env.BASE_URL !== '/' && <a href={`/?next=${encodeURIComponent(import.meta.env.BASE_URL)}`}>다른 방법으로 로그인 (FlowMat 화면)</a>}
       </form>
     </main>
   )

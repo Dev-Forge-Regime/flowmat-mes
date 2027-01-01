@@ -20,4 +20,14 @@ npm run lint && npm test && npm run build
 
 The page, this service and FlowMat share one origin: `/mes-api/*` goes to this service's `/api/*`, and `/api/*` to FlowMat, whose sign-in cookie is set for `/api/auth`. A deployment needs the same two routes in its reverse proxy.
 
+### Beside FlowMat's own screens
+
+Both sets of screens want `/`, so build these for a path. It starts and ends with a slash, and is fixed in the built files:
+
+```bash
+MES_WEB_BASE=/mes/ npm run build
+```
+
+The reverse proxy then serves `web/dist` at `/mes/` and sends `/mes` there; FlowMat keeps `/` and `/api`. People signed in to one are signed in to the other. The sign-in form stays, for terminals on the floor, with a link to FlowMat's (`/?next=%2Fmes%2F`) for other ways to sign in; a FlowMat that does not know `next` opens its own home. The browser tests use the same `MES_WEB_BASE` as the build.
+
 Outside `localhost` the screens need **HTTPS**: browsers give the numbers that mark each press (`crypto.randomUUID`) and the lock that lets tabs share FlowMat's sign-in (`navigator.locks`) to secure pages only.

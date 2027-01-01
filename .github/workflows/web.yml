@@ -18,6 +18,9 @@ permissions:
 
 jobs:
   web:
+    env:
+      # As in a deployment beside FlowMat's own screens (docs/running.md).
+      MES_WEB_BASE: /mes/
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:

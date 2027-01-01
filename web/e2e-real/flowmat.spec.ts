@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 
 const TAG = Date.now().toString(36)
@@ -13,7 +14,7 @@ function sql(statement: string) {
 
 /** Signs in on the MES's own screen and gives FlowMat's API as that user. */
 async function signIn(page: Page, user: string) {
-  await page.goto('/')
+  await page.goto('./')
   await page.getByLabel('아이디 또는 이메일').fill(user)
   await page.getByLabel('비밀번호').fill(PASSWORD)
   const answer = page.waitForResponse((one) => new URL(one.url()).pathname === '/api/auth/login')
@@ -25,6 +26,14 @@ async function signIn(page: Page, user: string) {
     expect(response.status(), `${method} ${path}: ${await response.text()}`).toBe(200)
     return (await response.json()).data
   }
+}
+
+/** The same token, run out an hour ago, signed as FlowMat signs it. */
+function expired(authorization: string): string {
+  const [header, payload] = authorization.slice('Bearer '.length).split('.') as [string, string]
+  const claims = { ...JSON.parse(Buffer.from(payload, 'base64url').toString()), exp: Math.floor(Date.now() / 1000) - 3600 }
+  const content = `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`
+  return `Bearer ${content}.${createHmac('sha256', process.env.JWT_SECRET!).update(content).digest('base64url')}`
 }
 
 const day = (offset: number) => new Date(Date.now() + 9 * 3600_000 + offset * 86_400_000).toISOString().slice(0, 10)
@@ -100,6 +109,21 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
     await expect(task.getByRole('button', { name: '멈춤' })).toBeVisible()
   })
 
+  await test.step('a token that runs out while a press is sent is renewed, and the press counts once', async () => {
+    const presses: { requestId: string; status: number }[] = []
+    page.on('response', (one) => {
+      if (one.url().endsWith('/events')) presses.push({ requestId: one.request().postDataJSON().requestId, status: one.status() })
+    })
+    await page.route('**/events', (route) => route.continue({ headers: { ...route.request().headers(), authorization: expired(route.request().headers().authorization!) } }), { times: 1 })
+    await task.getByRole('button', { name: '수량 적기' }).click()
+    await dialog.getByRole('textbox', { name: '양품' }).fill('7')
+    await dialog.getByRole('button', { name: '적기' }).click()
+    await expect(task.getByRole('definition').nth(1)).toHaveText('7')
+    expect(presses.map((one) => one.status)).toEqual([401, 200])
+    expect(presses[0]!.requestId).toBe(presses[1]!.requestId)
+    await expect(page.getByRole('alert', { name: '보내지 못한 기록' })).toBeHidden()
+  })
+
   await test.step('a viewer reads and is refused', async () => {
     const other = await (await browser.newContext()).newPage()
     await signIn(other, VIEWER)
@@ -114,7 +138,7 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
 
   await test.step('a FlowMat that hangs keeps the press, and it counts once when FlowMat is back', async () => {
     await task.getByRole('button', { name: '완료' }).click()
-    await dialog.getByRole('textbox', { name: '양품' }).fill('97')
+    await dialog.getByRole('textbox', { name: '양품' }).fill('90')
     await dialog.getByRole('textbox', { name: '불량' }).fill('3')
     await dialog.getByRole('button', { name: '긁힘' }).click()
     const unsent = page.getByRole('alert', { name: '보내지 못한 기록' })
@@ -122,7 +146,7 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
     try {
       const since = Date.now()
       await dialog.getByRole('button', { name: '완료' }).click()
-      await expect(unsent).toContainText('완료 양품 97, 불량 3 (긁힘)', { timeout: 30_000 })
+      await expect(unsent).toContainText('완료 양품 90, 불량 3 (긁힘)', { timeout: 30_000 })
       expect(Date.now() - since).toBeLessThan(10_000)
     } finally {
       process.kill(Number(process.env.FLOWMAT_PID), 'SIGCONT')
@@ -140,4 +164,30 @@ test('the shop floor with a real FlowMat, from sign-in to a finished job, and wh
     await page.reload()
     await expect(page.getByLabel('비밀번호')).toBeVisible()
   })
+})
+
+test('FlowMat\'s screens at / and the MES at /mes/ share one sign-in', async ({ page }) => {
+  // FlowMat's own screens load at the root, and not the MES's.
+  await page.goto('/')
+  await expect(page).not.toHaveTitle('FlowMat MES')
+  const other = await page.context().newPage()
+  await other.goto('/mes')
+  await expect(other).toHaveURL(/\/mes\/$/)
+  await expect(other.getByRole('link', { name: /FlowMat 화면/ })).toHaveAttribute('href', '/?next=%2Fmes%2F')
+
+  // Signed in on FlowMat's origin, the MES opens without asking again, in two tabs at once, and a reload of both keeps them.
+  const login = await page.evaluate(async (password) => (await fetch('/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userIdOrEmail: 'demo-owner', password }),
+  })).status, PASSWORD)
+  expect(login).toBe(200)
+  const second = await page.context().newPage()
+  for (let round = 0; round < 2; round++) {
+    await Promise.all([page.reload(), other.goto('/mes/'), second.goto('/mes/#/board')])
+    for (const tab of [other, second]) await expect(tab.getByRole('button', { name: '로그아웃' })).toBeVisible()
+  }
+  await expect(second.getByRole('link', { name: '현황' })).toHaveAttribute('aria-current', 'page')
+  await other.getByRole('button', { name: '로그아웃' }).click()
+  await expect(other.getByLabel('비밀번호')).toBeVisible()
+  await second.reload()
+  await expect(second.getByLabel('비밀번호')).toBeVisible()
 })
