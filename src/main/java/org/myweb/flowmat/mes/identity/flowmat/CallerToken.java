@@ -31,13 +31,13 @@ public final class CallerToken {
     }
 
     /** Something remembered for the rest of the current request, such as the caller's id; empty outside a request. */
-    static Optional<Object> remembered(String key) {
+    public static Optional<Object> remembered(String key) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         return attributes == null ? Optional.empty()
             : Optional.ofNullable(attributes.getAttribute(key, RequestAttributes.SCOPE_REQUEST));
     }
 
-    static void remember(String key, Object value) {
+    public static void remember(String key, Object value) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes != null) {
             attributes.setAttribute(key, value, RequestAttributes.SCOPE_REQUEST);

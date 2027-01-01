@@ -9,3 +9,4 @@
 - [Running and testing](docs/running.md)
 - [Job rules and API](docs/jobs.md)
 - [ADR-002: the order of moving manufacturing from FlowMat](docs/adr/ADR-002-moving-manufacturing-from-flowmat.md)
+- [Equipment](docs/equipment.md)

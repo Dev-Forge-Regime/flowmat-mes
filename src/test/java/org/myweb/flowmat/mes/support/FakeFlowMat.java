@@ -1,24 +1,32 @@
 package org.myweb.flowmat.mes.support;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.identity.flowmat.CallerToken;
 import org.myweb.flowmat.mes.item.ItemSource;
+import org.myweb.flowmat.mes.project.ProjectCalendar;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * FlowMat in memory: the bearer token is the user's id, and refusals are FlowMat's (401, 404, 403). Asking it inside a transaction
- * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock.
+ * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock. What it answered
+ * before in the same request it answers again anywhere, as the real one does.
  */
-public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
+public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar {
     private final Map<String, Map<String, String>> members = new ConcurrentHashMap<>();
     private final Map<String, List<SourceItem>> items = new ConcurrentHashMap<>();
+    private final Map<String, Set<LocalDate>> holidays = new ConcurrentHashMap<>();
+    private final ThreadLocal<Boolean> allowed = new ThreadLocal<>();
 
     public void member(String projectId, String userId, String role) {
         members.computeIfAbsent(projectId, id -> new ConcurrentHashMap<>()).put(userId, role);
@@ -30,7 +38,7 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
 
     @Override
     public String requireUserId() {
-        requireNoTransaction();
+        ask("user");
         return CallerToken.current().map(header -> header.substring(7).trim())
             .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
     }
@@ -52,14 +60,58 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource {
 
     @Override
     public List<SourceItem> items(String projectId) {
-        requireNoTransaction();
+        ask("items");
         return items.getOrDefault(projectId, List.of());
     }
 
-    private static void requireNoTransaction() {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+    @Override
+    public void prepare(String projectId) {
+        requireRead(projectId);
+    }
+
+    @Override
+    public void prepareDays(String projectId) {
+        ask("calendar");
+    }
+
+    @Override
+    public ZoneId zone(String projectId) {
+        ask("calendar");
+        return ZoneId.of("Asia/Seoul");
+    }
+
+    @Override
+    public Set<LocalDate> holidays(String projectId, LocalDate first, LocalDate last) {
+        ask("calendar");
+        return holidays.getOrDefault(projectId, Set.of()).stream().filter(day -> !day.isBefore(first) && !day.isAfter(last))
+            .collect(Collectors.toSet());
+    }
+
+    public void holiday(String projectId, String day, boolean on) {
+        Set<LocalDate> days = holidays.computeIfAbsent(projectId, id -> ConcurrentHashMap.newKeySet());
+        if (on) {
+            days.add(LocalDate.parse(day));
+        } else {
+            days.remove(LocalDate.parse(day));
+        }
+    }
+
+    /** For a test that holds a transaction of its own open around a request, to make another one wait. */
+    public <T> T insideATestsTransaction(Supplier<T> work) {
+        allowed.set(true);
+        try {
+            return work.get();
+        } finally {
+            allowed.remove();
+        }
+    }
+
+    private void ask(String what) {
+        if (TransactionSynchronizationManager.isActualTransactionActive() && allowed.get() == null
+            && CallerToken.remembered("fake." + what).isEmpty()) {
             throw new IllegalStateException("FlowMat was asked inside a transaction.");
         }
+        CallerToken.remember("fake." + what, true);
     }
 
     private void require(String projectId, Set<String> allowed) {

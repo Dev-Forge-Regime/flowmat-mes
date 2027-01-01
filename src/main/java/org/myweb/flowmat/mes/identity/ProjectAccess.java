@@ -15,4 +15,7 @@ public interface ProjectAccess {
 
     /** The project's owner, who approves. */
     void requireOwner(String projectId);
+
+    /** As {@link #requireRead}, and asks now for what any later check in this request needs, so none asks in a transaction. */
+    void prepare(String projectId);
 }

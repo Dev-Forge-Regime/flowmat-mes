@@ -61,6 +61,12 @@ public class FlowMatIdentity implements SignIn, ProjectAccess {
         requireRole(projectId, OWNERS, "프로젝트 소유자만 할 수 있습니다.");
     }
 
+    @Override
+    public void prepare(String projectId) {
+        requireRead(projectId);
+        role(projectId);
+    }
+
     private void requireRole(String projectId, Set<String> allowed, String refusal) {
         requireRead(projectId);
         if (!allowed.contains(role(projectId))) {

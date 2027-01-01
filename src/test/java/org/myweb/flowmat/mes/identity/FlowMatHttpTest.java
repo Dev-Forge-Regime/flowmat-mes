@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +25,7 @@ import org.myweb.flowmat.mes.identity.flowmat.FlowMatClient;
 import org.myweb.flowmat.mes.identity.flowmat.FlowMatIdentity;
 import org.myweb.flowmat.mes.item.ItemSource.SourceItem;
 import org.myweb.flowmat.mes.item.flowmat.FlowMatItemSource;
+import org.myweb.flowmat.mes.project.FlowMatProjectCalendar;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -117,6 +120,23 @@ class FlowMatHttpTest {
             + "\"unitId\":null,\"itemStatus\":\"inactive\",\"lotManageYn\":\"N\"}]"));
         assertThat(new FlowMatItemSource(client).items("p1")).containsExactly(new SourceItem("i1", "A", "밀가루", "kg", true, true),
             new SourceItem("i2", "B", "소금", "", false, false));
+    }
+
+    @Test
+    void zoneAndHolidaysAreAskedOnceAndAnUnreadableOneIsNotGuessed() {
+        FlowMatProjectCalendar calendar = new FlowMatProjectCalendar(client, ZoneId.of("Asia/Seoul"));
+        replies.put("/projects/p1", ok("{\"timeZone\":\"Asia/Tokyo\"}"));
+        replies.put("/holidays?projectId=p1", ok("[{\"date\":\"2027-03-01\"},{\"date\":\"2027-05-05\"}]"));
+        calendar.prepareDays("p1");
+        assertThat(calendar.zone("p1")).isEqualTo(ZoneId.of("Asia/Tokyo"));
+        assertThat(calendar.holidays("p1", LocalDate.parse("2027-03-01"), LocalDate.parse("2027-05-04")))
+            .containsExactly(LocalDate.parse("2027-03-01"));
+        assertThat(asked).hasSize(2);
+
+        replies.put("/projects/p2", ok("{\"timeZone\":null}"));
+        replies.put("/holidays?projectId=p2", ok("[{\"date\":\"soon\"}]"));
+        assertThat(calendar.zone("p2")).isEqualTo(ZoneId.of("Asia/Seoul"));
+        assertThat(refusal(() -> calendar.holidays("p2", LocalDate.MIN, LocalDate.MAX))).isEqualTo(ErrorCode.BAD_GATEWAY);
     }
 
     private void newRequest(String role) {

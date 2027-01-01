@@ -8,44 +8,17 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Boots the service against a throwaway Postgres, started once per JVM, with {@link FakeFlowMat} in place of FlowMat. Each test
- * has a project of its own with an owner (kim), an editor (lee) and a viewer (park).
- */
-@SpringBootTest(properties = {
-    "spring.jpa.hibernate.ddl-auto=validate",
-    // Never called: FakeFlowMat stands in for the HTTP adapters.
-    "flowmat.api.base-url=http://127.0.0.1:9",
-})
-@AutoConfigureMockMvc
-@Import(IntegrationTestSupport.FakeFlowMatConfig.class)
-public abstract class IntegrationTestSupport {
+/** Short ways to call the API. Each test has a project of its own with an owner (kim), an editor (lee) and a viewer (park). */
+public abstract class IntegrationTestSupport extends ServiceTestSupport {
 
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
-
-    static {
-        POSTGRES.start();
-    }
-
-    @Autowired
-    protected FakeFlowMat flowMat;
     @Autowired
     private MockMvc mvc;
     @Autowired
@@ -105,15 +78,5 @@ public abstract class IntegrationTestSupport {
             throw new IllegalStateException(added.message());
         }
         return added.data().path("itemId").asString();
-    }
-
-    /** One fake stands for sign-in, project access and the item source. */
-    @TestConfiguration
-    static class FakeFlowMatConfig {
-        @Bean
-        @Primary
-        FakeFlowMat fakeFlowMat() {
-            return new FakeFlowMat();
-        }
     }
 }

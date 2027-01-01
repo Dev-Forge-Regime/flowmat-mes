@@ -6,7 +6,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -31,6 +33,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiResponse<Void>> unreadable(Exception e) {
         return answer(HttpStatus.BAD_REQUEST, ErrorCode.BAD_REQUEST.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> invalid(MethodArgumentNotValidException e) {
+        FieldError first = e.getBindingResult().getFieldErrors().stream().findFirst().orElse(null);
+        return answer(HttpStatus.BAD_REQUEST, first == null ? ErrorCode.BAD_REQUEST.getMessage() : first.getField() + ": " + first.getDefaultMessage());
     }
 
     /** Two people did the same thing at once and a unique index or a foreign key refused the second. */
