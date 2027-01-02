@@ -25,6 +25,8 @@ import org.myweb.flowmat.mes.identity.flowmat.FlowMatClient;
 import org.myweb.flowmat.mes.identity.flowmat.FlowMatIdentity;
 import org.myweb.flowmat.mes.item.ItemSource.SourceItem;
 import org.myweb.flowmat.mes.item.flowmat.FlowMatItemSource;
+import org.myweb.flowmat.mes.lot.FlowMatLotSource;
+import org.myweb.flowmat.mes.lot.LotSource.Lot;
 import org.myweb.flowmat.mes.project.FlowMatProjectCalendar;
 import org.myweb.flowmat.mes.project.FlowMatProjectMembers;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -151,6 +153,20 @@ class FlowMatHttpTest {
         assertThat(members.canRead("p1", "kim")).isTrue();
         assertThat(members.canRead("p1", "park")).isFalse();
         assertThat(asked).containsExactly("/project-members?projectId=p1");
+    }
+
+    @Test
+    void aLotIsAskedOnceAndOnlyTheProjectsOwnIsFound() {
+        replies.put("/lots/l1", ok("{\"lotId\":\"l1\",\"projectId\":\"p1\",\"itemId\":\"i1\",\"lotNo\":\"L-1\",\"lotStatus\":\"available\"}"));
+        replies.put("/lots/l2", new Reply(403, "{}"));
+        replies.put("/lots/l3", new Reply(500, "{}"));
+        FlowMatLotSource lots = new FlowMatLotSource(client);
+        assertThat(lots.findProjectLot("p1", "l1")).contains(new Lot("l1", "i1", "L-1", "available"));
+        assertThat(lots.findProjectLot("p2", "l1")).isEmpty();
+        assertThat(lots.findProjectLot("p1", "l2")).isEmpty();
+        assertThat(lots.findProjectLot("p1", "none")).isEmpty();
+        assertThat(refusal(() -> lots.findProjectLot("p1", "l3"))).isEqualTo(ErrorCode.BAD_GATEWAY);
+        assertThat(asked).containsExactly("/lots/l1", "/lots/l2", "/lots/none", "/lots/l3");
     }
 
     private void newRequest(String role) {

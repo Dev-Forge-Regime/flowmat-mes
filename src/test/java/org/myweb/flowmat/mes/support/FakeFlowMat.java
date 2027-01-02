@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -16,6 +17,7 @@ import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.identity.flowmat.CallerToken;
 import org.myweb.flowmat.mes.item.ItemSource;
+import org.myweb.flowmat.mes.lot.LotSource;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
 import org.myweb.flowmat.mes.project.ProjectMembers;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -25,15 +27,26 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock. What it answered
  * before in the same request it answers again anywhere, as the real one does.
  */
-public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar, ProjectMembers {
+public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar, ProjectMembers, LotSource {
     private final Map<String, Map<String, String>> members = new ConcurrentHashMap<>();
     private final Map<String, List<SourceItem>> items = new ConcurrentHashMap<>();
     private final Map<String, Set<LocalDate>> holidays = new ConcurrentHashMap<>();
     private final Map<String, ZoneId> zones = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Lot>> lots = new ConcurrentHashMap<>();
     private final ThreadLocal<Boolean> allowed = new ThreadLocal<>();
 
     public void member(String projectId, String userId, String role) {
         members.computeIfAbsent(projectId, id -> Collections.synchronizedMap(new LinkedHashMap<>())).put(userId, role);
+    }
+
+    public void lot(String projectId, String lotId, String itemId, String lotNo) {
+        lots.computeIfAbsent(projectId, id -> new ConcurrentHashMap<>()).put(lotId, new Lot(lotId, itemId, lotNo, "available"));
+    }
+
+    @Override
+    public Optional<Lot> findProjectLot(String projectId, String lotId) {
+        ask("lot." + lotId);
+        return Optional.ofNullable(lots.getOrDefault(projectId, Map.of()).get(lotId));
     }
 
     public void removeMember(String projectId, String userId) {
