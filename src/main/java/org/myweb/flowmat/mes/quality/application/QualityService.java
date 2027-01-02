@@ -107,12 +107,11 @@ public class QualityService {
         String requestId = requests.take(projectId, request.requestId());
         QualityInspection earlier = requestId == null ? null : inspectionRepository.findByProjectIdAndRequestId(projectId, requestId).orElse(null);
         if (earlier != null) {
-            QualityRequests.requireSame(actor.equals(earlier.getInspectedBy())
-                && earlier.getInspectionType().equalsIgnoreCase(request.inspectionType().trim())
-                && QualityRequests.same(earlier.getMeasuredValue(), request.measuredValue())
-                && QualityRequests.same(earlier.getLotId(), request.lotId()) && QualityRequests.same(earlier.getJobId(), request.jobId()));
+            QualityRequests.requireSame(actor.equals(earlier.getInspectedBy()) && requests.hash(request).equals(earlier.getRequestHash()));
             return inspectionResponses(List.of(earlier)).getFirst();
         }
+        // As it came, before a standard fills it in.
+        String hash = requests.hash(request);
         // A standard sets the check, its limits and unit, and names the item when nothing else does
         // (docs/domain/inspection-standard.md).
         InspectionStandard standard = trimToNull(request.standardId()) == null ? null
@@ -144,6 +143,7 @@ public class QualityService {
         inspection.setInspectionId(idGenerator.generate());
         inspection.setProjectId(projectId);
         inspection.setRequestId(requestId);
+        inspection.setRequestHash(requestId == null ? null : hash);
         inspection.setJobId(target.job() == null ? null : target.job().jobId());
         inspection.setItemId(target.item() == null ? null : target.item().itemId());
         inspection.setLotId(target.lot() == null ? null : target.lot().lotId());
@@ -189,9 +189,7 @@ public class QualityService {
         String requestId = requests.take(projectId, request.requestId());
         DefectLog earlier = requestId == null ? null : defectLogRepository.findByProjectIdAndRequestId(projectId, requestId).orElse(null);
         if (earlier != null) {
-            QualityRequests.requireSame(actor.equals(earlier.getLoggedBy()) && earlier.getDefectType().equals(request.defectType().trim())
-                && QualityRequests.same(earlier.getQuantity(), request.quantity())
-                && QualityRequests.same(earlier.getInspectionId(), request.inspectionId()));
+            QualityRequests.requireSame(actor.equals(earlier.getLoggedBy()) && requests.hash(request).equals(earlier.getRequestHash()));
             return defectResponses(List.of(earlier)).getFirst();
         }
         QualityInspection inspection = null;
@@ -221,6 +219,7 @@ public class QualityService {
         defect.setDefectLogId(idGenerator.generate());
         defect.setProjectId(projectId);
         defect.setRequestId(requestId);
+        defect.setRequestHash(requestId == null ? null : requests.hash(request));
         defect.setInspectionId(inspection == null ? null : inspection.getInspectionId());
         defect.setJobId(target.job() == null ? null : target.job().jobId());
         defect.setItemId(target.item().itemId());

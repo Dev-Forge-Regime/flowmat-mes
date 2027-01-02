@@ -21,7 +21,7 @@ Members read and editors write, as in FlowMat.
 
 - **A job stands where FlowMat has a production run:** `jobId` and `jobNo`. What is inspected on a job must be the item it makes or one its routing uses. Jobs do not record LOTs yet, so a LOT is checked by its item.
 - **LOTs stay in FlowMat.** One named in a request is asked of FlowMat as the caller, before the transaction. Its id and its number at the time are stored; its status now is not answered.
-- **`requestId`** may come with a new inspection, defect or nonconformity. Sent again it counts once; with other contents it is refused (409).
+- **`requestId`** may come with a new inspection, defect or nonconformity. Sent again it counts once. With anything else in it, or from someone else, it is refused (409), so nobody is told that something was saved which was not.
 
 ## Holding a LOT
 

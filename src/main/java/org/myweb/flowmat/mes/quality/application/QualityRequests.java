@@ -1,19 +1,22 @@
 package org.myweb.flowmat.mes.quality.application;
 
-import java.math.BigDecimal;
-import java.util.Objects;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import lombok.RequiredArgsConstructor;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.global.util.StorableText;
 import org.myweb.flowmat.mes.quality.repository.NonconformityRepository;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 /** A record sent again with the same {@code requestId} counts once, as presses on a job do. */
 @Component
 @RequiredArgsConstructor
 class QualityRequests {
     private final NonconformityRepository locks;
+    private final JsonMapper mapper;
 
     /** The id to store, or null when none came. The same one sent twice at once takes turns here. */
     String take(String projectId, String requestId) {
@@ -31,12 +34,15 @@ class QualityRequests {
         }
     }
 
-    static boolean same(BigDecimal stored, BigDecimal sent) {
-        return stored == null ? sent == null : sent != null && stored.compareTo(sent) == 0;
-    }
-
-    /** What was sent, when anything was: a record can take it from elsewhere, such as the LOT from an inspection. */
-    static boolean same(String stored, String sent) {
-        return sent == null || sent.isBlank() || Objects.equals(stored, sent.trim());
+    /**
+     * Of everything the request holds. What was recorded can change afterwards, such as a nonconformity's title, and can differ from what
+     * was sent, such as a result the limits decided; a request sent again is the same to the letter.
+     */
+    String hash(Object request) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(request)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

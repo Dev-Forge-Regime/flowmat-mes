@@ -7,6 +7,8 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.JdbcTypeCode;
 
 /** A nonconformity report (NCR): what went wrong, why, what happens to the product (docs/domain/nonconformity.md). */
 @Getter
@@ -21,6 +23,9 @@ public class Nonconformity {
     private String projectId;
     /** The same when the request is sent again; null when none was given. */
     private String requestId;
+    /** Of all the request held, to tell it from another one with the same id. */
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private String requestHash;
 
     /** NCR-0001, NCR-0002 ... per project. */
     private String ncrNo;
