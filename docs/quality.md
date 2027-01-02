@@ -38,11 +38,19 @@ A failed inspection of a LOT with `quarantineLot: true` asks FlowMat to hold it,
 
 **Nothing sends by itself.** This service has no sign-in of its own at FlowMat, so a waiting hold goes when someone with write access sends it, and FlowMat records that person.
 
+## Screens
+
+- **문제 알리기**, on an operator's task, asks for one line and raises a nonconformity about the job. The same form opens from a wrong check result on the foreman's board, already filled in.
+- **품질** has nonconformities with their cause, disposition, actions and check of effect; inspections; open defects, which can be gathered on one nonconformity; and standards.
+- LOTs that failed and are not held stand at the top of 품질, whichever part is open, until FlowMat holds them.
+- A form sent again after a lost answer carries the same `requestId` until something in it is changed.
+- LOTs to choose from are read from FlowMat by the browser, for items copied from FlowMat.
+
 ## What is not
 
 - Writing defective stock off when a defect is resolved, and releasing a LOT after its receipt checks. They move stock, so they stay in FlowMat, and so does ending a hold.
 - Telling someone that an action is theirs. This service sends no notifications.
-- A screen.
+- On the screen: older inspections than the last 50, the summary and a job's checklist.
 
 ## Tests
 

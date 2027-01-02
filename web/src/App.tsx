@@ -5,6 +5,7 @@ import { EquipmentPage } from './EquipmentPage'
 import { messageOf, useStored } from './hooks'
 import { OperatorPage } from './OperatorPage'
 import { PeoplePage } from './PeoplePage'
+import { QualityPage } from './QualityPage'
 import { ReasonPage } from './ReasonPage'
 import { RoutingPage } from './RoutingPage'
 import { session } from './session'
@@ -15,6 +16,7 @@ const PAGES = [
   ['reasons', '사유'],
   ['routings', '공정 순서'],
   ['equipment', '설비'],
+  ['quality', '품질'],
   ['people', '근무'],
 ] as const
 
@@ -131,6 +133,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'equipment' && <EquipmentPage key={project.projectId} projectId={project.projectId} />}
         {project && userId && page === 'people' && <PeoplePage key={project.projectId} projectId={project.projectId} userId={userId} />}
+        {project && page === 'quality' && <QualityPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'routings' && <RoutingPage key={project.projectId} projectId={project.projectId} />}
       </main>
     </>
