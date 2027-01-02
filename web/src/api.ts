@@ -6,6 +6,16 @@ let onSignedOut: () => void = () => {}
 
 export function whenSignedOut(listener: () => void) {
   onSignedOut = listener
+  session.whenEnded(listener)
+}
+
+/** Whose screens these are, once FlowMat has said so. */
+let caller: string | null = null
+
+async function me(): Promise<{ userId: string }> {
+  const answer = await call<{ userId: string }>('GET', '/api/users/me')
+  caller = answer.userId
+  return answer
 }
 
 function sendAsCaller(method: string, url: string, body?: unknown) {
@@ -14,12 +24,21 @@ function sendAsCaller(method: string, url: string, body?: unknown) {
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  // Signed out while something was still at work: it must not go on as the next person.
+  if (session.accessToken() === null) throw new ApiError(401, '로그아웃했습니다. 다시 로그인하세요.')
+  const mine = caller
   try {
     return (await sendAsCaller(method, url, body)) as T
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error
     // When the new token cannot be fetched for lack of an answer, this throws that and the person stays signed in.
     if (!(await session.renew())) {
+      onSignedOut()
+      throw error
+    }
+    // The browser's sign-in may be someone else's by now, and nothing of the last person goes under that name.
+    if (mine !== null && url !== '/api/users/me' && ((await sendAsCaller('GET', '/api/users/me')) as { userId: string }).userId !== mine) {
+      session.forget()
       onSignedOut()
       throw error
     }
@@ -198,6 +217,30 @@ export type Reason = { reasonId: string; kind: ReasonKind; name: string; active:
  */
 export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number; leftOut: number; byClock: number }
 
+export type LossKind = 'stop' | 'breakdown' | 'pause' | 'none' | 'slow' | 'defect'
+
+/** Why a machine did not run. {@code clockMinutes}: on dates without shifts, by the clock. */
+export type MachineLoss = { kind: LossKind; reason: string | null; times: number; minutes: number; clockMinutes: number }
+
+/** What keeps a figure from being known, and the steps it is about. */
+export type MissingFigure = {
+  kind: 'no_shifts' | 'day_off' | 'not_yet' | 'not_run' | 'nothing_made' | 'mixed_units' | 'no_standard' | 'no_quantity' | 'no_work'; steps: string[]
+}
+
+/** Minutes, and rates of 1. Null is not known, never 0 (docs/machine-day.md). */
+export type MachineFigures = {
+  plannedMinutes: number | null; maintenanceMinutes: number; runMinutes: number; outsideMinutes: number; unconfirmedMinutes: number
+  clockRunMinutes: number; datesWithoutShifts: number; standing: MachineLoss[]; made: { unit: string; good: number; defect: number }[]
+  workedMinutes: number; standardMinutes: number | null
+  availability: number | null; performance: number | null; quality: number | null; oee: number | null; missing: MissingFigure[]
+}
+
+export type MachineDays = {
+  losses: { equipmentId: string; equipmentName: string; kind: LossKind; reason: string | null; times: number; minutes: number }[]
+  machines: { equipmentId: string; equipmentName: string; total: MachineFigures; days: { day: string; figures: MachineFigures }[] }[]
+  withoutMachine: number
+}
+
 export type Item = {
   itemId: string
   itemCode: string
@@ -276,7 +319,7 @@ export type RevisionContent = {
 }
 
 export const api = {
-  me: () => call<{ userId: string }>('GET', '/api/users/me'),
+  me,
   projects: () => call<Project[]>('GET', '/api/projects'),
 
   /** Names come from FlowMat straight to the screen; this service keeps ids only. */
@@ -348,6 +391,8 @@ export const api = {
     call<Stop>('POST', '/mes-api/equipment-stops', body),
   endStop: (stopId: string, endedAt: string | null) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/end`, { endedAt }),
   cancelStop: (stopId: string, reason: string) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/cancel`, { reason }),
+
+  machineDays: (projectId: string, from: string, to: string) => call<MachineDays>('GET', `/mes-api/machine-days?${query({ projectId, from, to })}`),
 
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),
