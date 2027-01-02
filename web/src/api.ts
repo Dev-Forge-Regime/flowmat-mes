@@ -40,6 +40,7 @@ export type JobStep = {
   stepNo: number
   stepName: string
   workCenter: string | null
+  equipmentId: string | null
   equipmentName: string | null
   workCondition: string | null
   status: StepStatus
@@ -178,12 +179,24 @@ export type Ncr = {
 
 export type NewNcr = { requestId: string; projectId: string; title: string; description: string | null; severity: Severity | null; itemId: string | null; jobId: string | null; defectLogIds: string[] }
 
-export type ReasonKind = 'pause' | 'defect'
+/** A machine that stood still. {@code minutes} counts shifts only, {@code leftOutMinutes} is the rest. */
+export type Stop = {
+  stopId: string; equipmentId: string; equipmentName: string; reasonName: string | null; note: string | null; startedAt: string; startedBy: string
+  endedAt: string | null; endedBy: string | null; endRecordedAt: string | null; minutes: number; leftOutMinutes: number; byClock: boolean
+  cancelledBy: string | null; cancelReason: string | null
+}
+
+export type MachineStops = { equipmentId: string; equipmentName: string; times: number; minutes: number; leftOutMinutes: number; byClock: number }
+
+export type ReasonKind = 'pause' | 'defect' | 'stop'
 
 export type Reason = { reasonId: string; kind: ReasonKind; name: string; active: boolean }
 
-/** Minutes for pauses, pieces for defects. A null name is what was recorded without a reason. */
-export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number }
+/**
+ * Minutes for pauses and stops, pieces for defects. A null name is what was recorded without a reason. {@code leftOut}: minutes outside
+ * shifts, not in the amount. {@code byClock}: how many were counted by the clock for want of shifts.
+ */
+export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number; leftOut: number; byClock: number }
 
 export type Item = {
   itemId: string
@@ -329,10 +342,17 @@ export const api = {
   verifyNcr: (id: string, result: 'effective' | 'not_effective', note: string | null) => call<Ncr>('POST', `/mes-api/nonconformities/${id}/verify`, { result, note }),
   cancelNcr: (id: string, note: string) => call<Ncr>('POST', `/mes-api/nonconformities/${id}/cancel`, { note }),
 
+  stops: (projectId: string, from: string, to: string) =>
+    call<{ machines: MachineStops[]; stops: Stop[] }>('GET', `/mes-api/equipment-stops?${query({ projectId, from, to })}`),
+  startStop: (body: { requestId: string; equipmentId: string; reasonId: string | null; note: string | null; startedAt: string | null; endedAt: string | null }) =>
+    call<Stop>('POST', '/mes-api/equipment-stops', body),
+  endStop: (stopId: string, endedAt: string | null) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/end`, { endedAt }),
+  cancelStop: (stopId: string, reason: string) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/cancel`, { reason }),
+
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),
   reasonTotals: (projectId: string, from: string, to: string) =>
-    call<{ pauses: ReasonTotal[]; defects: ReasonTotal[] }>('GET', `/mes-api/reasons/totals?${query({ projectId, from, to })}`),
+    call<{ pauses: ReasonTotal[]; defects: ReasonTotal[]; stops: ReasonTotal[] }>('GET', `/mes-api/reasons/totals?${query({ projectId, from, to })}`),
 
   items: (projectId: string) => call<Item[]>('GET', `/mes-api/items?${query({ projectId })}`),
   addItem: (body: { projectId: string; itemCode: string; itemName: string; unitCode: string; lotManaged: boolean }) =>

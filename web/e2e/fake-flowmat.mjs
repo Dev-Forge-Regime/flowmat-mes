@@ -22,6 +22,10 @@ createServer((request, response) => {
     return answer(200, null)
   }
   const user = request.headers.authorization?.slice('Bearer '.length)
+  if (!url.pathname.startsWith('/api/') && url.pathname !== '/control') {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    return response.end('<title>made-up FlowMat</title>')
+  }
   if (url.pathname === '/api/auth/csrf') return answer(200, 'csrf')
   if (url.pathname === '/api/auth/login') {
     let body = ''
@@ -65,4 +69,4 @@ createServer((request, response) => {
     return
   }
   answer(404, null)
-}).listen(Number(process.env.PORT ?? 8190), '127.0.0.1')
+}).listen(Number(process.env.PORT ?? 8190), process.env.HOST ?? '127.0.0.1')

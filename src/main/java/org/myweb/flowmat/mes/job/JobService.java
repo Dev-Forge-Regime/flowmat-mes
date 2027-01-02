@@ -388,7 +388,7 @@ public class JobService {
                     BigDecimal standard = says.getSetupMinutes().add(says.getRunMinutes().multiply(job.getTargetQuantity())
                         .divide(base, 1, RoundingMode.HALF_UP));
                     return new JobResponse.Step(step.getJobStepId(), step.getStepNo(), says.getStepName(), says.getWorkCenter(),
-                        says.getEquipmentName(), says.getWorkCondition(), step.getStepStatus(), Input.plain(step.getGoodQuantity()),
+                        says.getEquipmentId(), says.getEquipmentName(), says.getWorkCondition(), step.getStepStatus(), Input.plain(step.getGoodQuantity()),
                         Input.plain(step.getDefectQuantity()), step.workedSecondsAt(now), Input.plain(standard), step.getLastUserId(),
                         checksByStep.getOrDefault(step.getRoutingStepId(), List.of()).stream()
                             .map(one -> check(one, found.get(step.getJobStepId() + "|" + one.getRoutingStepCheckId()))).toList());

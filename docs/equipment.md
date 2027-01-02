@@ -18,6 +18,27 @@ Items are this service's copies. The project's time zone and holidays are read f
 
 `/api/equipments/today` reads the whole project at once: equipment, calendars, shifts, days of their own and downtime, five queries however much equipment there is. A test counts them. The hours come from the same code as `GET /api/equipments/{id}/availability`.
 
+## Stops
+
+New here, and apart from both jobs and planned downtime: when a machine stood still and why, as pressed on the floor.
+
+| # | Rule | Otherwise |
+|---|---|---|
+| ES1 | A stop begins now, or at an earlier time. It lasts until someone ends it | 400 for a time to come |
+| ES2 | **A forgotten stop is ended later at the time it was over**, by anyone with write access. Who ended it and when they said so are kept beside the time itself | 403 |
+| ES3 | Stops of one machine never overlap, and one lasts at a time. Touching is fine | 409 |
+| ES4 | One that is over already is written down with both times | |
+| ES5 | A wrong one is cancelled with a reason and written down again. It stays on record and counts nowhere | 400 |
+| ES6 | Every new stop carries a `requestId` and counts once. Ending it twice at the same time changes nothing | 409 when something differs |
+| ES7 | The reason comes from the project's list of kind `stop`, and may be left out | 400 |
+| ES8 | Totals count the machine's shifts only ([which hours](jobs.md#which-hours-count)) and, for a span of days, only the part inside it | |
+
+`GET /api/equipment-stops?projectId=&from=&to=` gives totals for each machine and the stops, those that last whatever the days. `POST /api/equipment-stops`, `/{stopId}/end` and `/{stopId}/cancel` change them.
+
+A stop does not pause a job and does not change `/availability`, which is about what was planned. No machine is connected: people press.
+
+Operators find the button on a task whose step names a machine; the equipment screen has it for every machine, with the last seven days.
+
 ## What is not
 
 - **Changeover rules on item attributes, and the changeover preview.** They match on setup attributes, which item copies do not carry yet. Leaving the rules out is safer than answering as if no rule matched.

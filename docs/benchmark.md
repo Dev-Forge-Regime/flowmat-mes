@@ -81,7 +81,7 @@ This decides what to build here and in what order. One test applies: **does a fo
 | 3 | **Progress board**: running, paused, late, quantity against target | Foreman | The office knows without asking the floor |
 | 4 | **Pause and defect reasons**: a short list the factory edits, totals by reason | Both | The week's three largest reasons are visible |
 | 5 | **Instructions and required checks on steps** | Operator | A step cannot be completed with a check missing |
-| 6 | **Equipment downtime**, apart from jobs | Both | Stopped time is known for each machine |
+| 6 | **Equipment downtime**, apart from jobs ([done](equipment.md#stops)) | Both | Stopped time is known for each machine |
 | 7 | **Operator check on a shared terminal** ([proposed](adr/ADR-003-operator-on-a-shared-terminal.md)) | Operator | Each record says who did it |
 | 8 | **Input and output LOTs, and the ERP link** by events | Foreman | Stock is not entered twice |
 
