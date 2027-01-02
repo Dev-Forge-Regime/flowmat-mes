@@ -12,7 +12,7 @@ It takes about a minute and needs Docker, Java 21 and Node 22. It starts two Pos
 
 - `web/e2e-real/flowmat.spec.ts`: sign-in and a reload on the one-use refresh cookie, equipment hours and people's hours without FlowMat's holiday, a clock-in, a viewer kept from attendance and wages, items copied, a routing approved, a job started, paused with a reason and finished with defects, a viewer refused, an access token running out while a press is sent, FlowMat hanging while another is, sign-out.
 - The same file, second test: one sign-in for both sets of screens, in several tabs at once, and one sign-out.
-- `web/e2e-real/contract.spec.ts`: every field the service reads of FlowMat's answers, and FlowMat's refusals.
+- `web/e2e-real/contract.spec.ts`: every field the service reads of FlowMat's answers, and FlowMat's refusals. A second test: a failed inspection holds its LOT in FlowMat, once.
 
 ## First run: 2027-01-01, FlowMat `dev` at `d81556b`
 

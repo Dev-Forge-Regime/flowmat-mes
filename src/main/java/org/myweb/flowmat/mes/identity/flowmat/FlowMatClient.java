@@ -17,7 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads FlowMat's public HTTP API as the caller: the caller's token goes with every request, so FlowMat applies its own access
+ * Uses FlowMat's public HTTP API as the caller: the caller's token goes with every request, so FlowMat applies its own access
  * rules. FlowMat's 401, 403 and 404 come back as the same refusals; anything else it answers, or no answer, is a 502.
  */
 @Slf4j
@@ -39,18 +39,26 @@ public class FlowMatClient {
 
     /** The {@code data} of FlowMat's answer to a GET, as the caller. */
     public JsonNode get(String uriTemplate, Object... variables) {
+        return ask("GET " + uriTemplate, rest.get().uri(uriTemplate, variables));
+    }
+
+    /**
+     * A POST as the caller. Besides the refusals of a GET, FlowMat's 400 and 409 come back as a 409 with what it says. A 502 leaves open
+     * whether it was carried out, so send only what may be sent again.
+     */
+    public JsonNode post(String uriTemplate, Object body, Object... variables) {
+        return ask("POST " + uriTemplate, rest.post().uri(uriTemplate, variables).contentType(MediaType.APPLICATION_JSON).body(mapper.writeValueAsString(body)));
+    }
+
+    private JsonNode ask(String what, RestClient.RequestHeadersSpec<?> request) {
         String token = CallerToken.current().orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
         String body;
         try {
-            body = rest.get().uri(uriTemplate, variables)
-                .header(HttpHeaders.AUTHORIZATION, token)
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(String.class);
+            body = request.header(HttpHeaders.AUTHORIZATION, token).accept(MediaType.APPLICATION_JSON).retrieve().body(String.class);
         } catch (RestClientResponseException e) {
-            throw refusal(e, uriTemplate);
+            throw refusal(e, what);
         } catch (ResourceAccessException e) {
-            log.warn("FlowMat did not answer GET {}: {}", uriTemplate, e.getMessage());
+            log.warn("FlowMat did not answer {}: {}", what, e.getMessage());
             throw new BusinessException(ErrorCode.BAD_GATEWAY);
         }
         try {
@@ -60,19 +68,23 @@ public class FlowMatClient {
             }
             return data;
         } catch (JacksonException e) {
-            log.warn("FlowMat answered GET {} with something other than its envelope", uriTemplate);
+            log.warn("FlowMat answered {} with something other than its envelope", what);
             throw new BusinessException(ErrorCode.BAD_GATEWAY);
         }
     }
 
-    private BusinessException refusal(RestClientResponseException e, String uriTemplate) {
+    private BusinessException refusal(RestClientResponseException e, String what) {
         String message = message(e);
-        return switch (e.getStatusCode().value()) {
+        int status = e.getStatusCode().value();
+        if (what.startsWith("POST") && (status == 400 || status == 409)) {
+            return new BusinessException(ErrorCode.CONFLICT, message);
+        }
+        return switch (status) {
             case 401 -> new BusinessException(ErrorCode.UNAUTHORIZED, message);
             case 403 -> new BusinessException(ErrorCode.FORBIDDEN, message);
             case 404 -> new BusinessException(ErrorCode.NOT_FOUND, message);
             default -> {
-                log.warn("FlowMat answered GET {} with {}", uriTemplate, e.getStatusCode().value());
+                log.warn("FlowMat answered {} with {}", what, status);
                 yield new BusinessException(ErrorCode.BAD_GATEWAY);
             }
         };

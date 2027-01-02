@@ -13,10 +13,12 @@ import org.myweb.flowmat.mes.project.ProjectCalendar;
 import org.myweb.flowmat.mes.project.ProjectMembers;
 import org.myweb.flowmat.mes.quality.domain.entity.DefectLog;
 import org.myweb.flowmat.mes.quality.domain.entity.InspectionStandard;
+import org.myweb.flowmat.mes.quality.domain.entity.LotHold;
 import org.myweb.flowmat.mes.quality.domain.entity.Nonconformity;
 import org.myweb.flowmat.mes.quality.domain.entity.QualityInspection;
 import org.myweb.flowmat.mes.quality.repository.DefectLogRepository;
 import org.myweb.flowmat.mes.quality.repository.InspectionStandardRepository;
+import org.myweb.flowmat.mes.quality.repository.LotHoldRepository;
 import org.myweb.flowmat.mes.quality.repository.NonconformityRepository;
 import org.myweb.flowmat.mes.quality.repository.QualityInspectionRepository;
 import org.springframework.stereotype.Component;
@@ -38,6 +40,7 @@ public class QualityAccess {
     private final DefectLogRepository defects;
     private final NonconformityRepository nonconformities;
     private final JobRepository jobs;
+    private final LotHoldRepository holds;
 
     public void project(String projectId) {
         signIn.requireUserId();
@@ -73,6 +76,10 @@ public class QualityAccess {
 
     public void standard(String standardId) {
         of(() -> standards.findById(standardId).map(InspectionStandard::getProjectId));
+    }
+
+    public void hold(String holdId) {
+        of(() -> holds.findById(holdId).map(LotHold::getProjectId));
     }
 
     public void defect(String defectLogId) {

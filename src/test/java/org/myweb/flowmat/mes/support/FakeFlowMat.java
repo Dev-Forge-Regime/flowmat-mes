@@ -18,6 +18,7 @@ import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.identity.flowmat.CallerToken;
 import org.myweb.flowmat.mes.item.ItemSource;
 import org.myweb.flowmat.mes.lot.LotSource;
+import org.myweb.flowmat.mes.lot.LotStock;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
 import org.myweb.flowmat.mes.project.ProjectMembers;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -27,12 +28,17 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * fails: the real one is asked over the network, and a slow answer would hold a connection and perhaps a lock. What it answered
  * before in the same request it answers again anywhere, as the real one does.
  */
-public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar, ProjectMembers, LotSource {
+public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCalendar, ProjectMembers, LotSource, LotStock {
     private final Map<String, Map<String, String>> members = new ConcurrentHashMap<>();
     private final Map<String, List<SourceItem>> items = new ConcurrentHashMap<>();
     private final Map<String, Set<LocalDate>> holidays = new ConcurrentHashMap<>();
     private final Map<String, ZoneId> zones = new ConcurrentHashMap<>();
     private final Map<String, Map<String, Lot>> lots = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> stock = new ConcurrentHashMap<>();
+    private final Map<String, String> lotStatus = new ConcurrentHashMap<>();
+    /** Stock movements by request id, as FlowMat keeps them. */
+    private final Map<String, String> movements = new ConcurrentHashMap<>();
+    private volatile String trouble;
     private final ThreadLocal<Boolean> allowed = new ThreadLocal<>();
 
     public void member(String projectId, String userId, String role) {
@@ -47,6 +53,65 @@ public class FakeFlowMat implements SignIn, ProjectAccess, ItemSource, ProjectCa
     public Optional<Lot> findProjectLot(String projectId, String lotId) {
         ask("lot." + lotId);
         return Optional.ofNullable(lots.getOrDefault(projectId, Map.of()).get(lotId));
+    }
+
+    /** The LOT's stock records and its status. */
+    public void stock(String lotId, String status, String... records) {
+        stock.put(lotId, List.of(records));
+        lotStatus.put(lotId, status);
+    }
+
+    /** The next movement: {@code lost} is carried out and its answer never arrives, {@code down} does not arrive. */
+    public void nextMovement(String trouble) {
+        this.trouble = trouble;
+    }
+
+    public Map<String, String> movements() {
+        return movements;
+    }
+
+    @Override
+    public String status(String lotId) {
+        askAnew();
+        return lotStatus.getOrDefault(lotId, "available");
+    }
+
+    @Override
+    public List<String> records(String projectId, String itemId, String lotId) {
+        askAnew();
+        return stock.getOrDefault(lotId, List.of());
+    }
+
+    @Override
+    public void quarantine(String inventoryId, String requestId, String inspectionId, String note) {
+        askAnew();
+        String now = trouble;
+        trouble = null;
+        if ("down".equals(now)) {
+            throw new BusinessException(ErrorCode.BAD_GATEWAY);
+        }
+        String before = movements.get(requestId);
+        if (before != null && !before.equals(inventoryId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "requestId was already used for a different stock movement.");
+        }
+        if (before == null) {
+            String lotId = stock.entrySet().stream().filter(one -> one.getValue().contains(inventoryId)).map(Map.Entry::getKey).findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            if (!"available".equals(lotStatus.get(lotId))) {
+                throw new BusinessException(ErrorCode.CONFLICT, "This stock is " + lotStatus.get(lotId) + ".");
+            }
+            lotStatus.put(lotId, "quarantined");
+            movements.put(requestId, inventoryId);
+        }
+        if ("lost".equals(now)) {
+            throw new BusinessException(ErrorCode.BAD_GATEWAY);
+        }
+    }
+
+    private void askAnew() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("FlowMat was asked inside a transaction.");
+        }
     }
 
     public void removeMember(String projectId, String userId) {

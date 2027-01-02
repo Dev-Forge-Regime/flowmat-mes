@@ -23,10 +23,24 @@ Members read and editors write, as in FlowMat.
 - **LOTs stay in FlowMat.** One named in a request is asked of FlowMat as the caller, before the transaction. Its id and its number at the time are stored; its status now is not answered.
 - **`requestId`** may come with a new inspection, defect or nonconformity. Sent again it counts once; with other contents it is refused (409).
 
+## Holding a LOT
+
+A failed inspection of a LOT with `quarantineLot: true` asks FlowMat to hold it, through FlowMat's own `POST /inventory-transactions` (`quarantine`) with the signed-in person's token.
+
+1. The inspection and the wish to hold are saved together. A failed inspection is never lost because FlowMat did not answer.
+2. Then, outside any transaction, FlowMat is asked. **One request on one of the LOT's stock records holds the whole LOT**: that is how FlowMat does it, and a second request for another record would be refused.
+3. The answer's `hold.status` is one of:
+   - `held`.
+   - `waiting`: it is not known whether the request arrived.
+   - `refused`, with FlowMat's reason, such as a LOT without stock. FlowMat's own inspection is refused as a whole then; here the inspection stays.
+
+`GET /api/lot-holds?projectId=` lists what is not held, oldest first. `POST /api/lot-holds/{holdId}/send` sends one again, as does sending the inspection again with its `requestId`. The request carries the same id and the same stock record each time, so it counts once. If someone in FlowMat released the LOT in the meantime, sending again does not hold it a second time.
+
+**Nothing sends by itself.** This service has no sign-in of its own at FlowMat, so a waiting hold goes when someone with write access sends it, and FlowMat records that person.
+
 ## What is not
 
-- Holding a LOT after a failed inspection. Next.
-- Writing defective stock off when a defect is resolved, and releasing a LOT after its receipt checks. They move stock, so they stay in FlowMat.
+- Writing defective stock off when a defect is resolved, and releasing a LOT after its receipt checks. They move stock, so they stay in FlowMat, and so does ending a hold.
 - Telling someone that an action is theirs. This service sends no notifications.
 - A screen.
 
