@@ -221,6 +221,65 @@ test('a lost connection while the sign-in is renewed does not sign anyone out', 
   await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
 })
 
+test('signing out in one tab or in FlowMat ends the others at once, with nothing left on the screen', async ({ page }) => {
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  const other = await page.context().newPage()
+  await other.goto('./#/board')
+  await expect(other.getByRole('heading', { name: code })).toBeVisible()
+  await page.getByRole('button', { name: '로그아웃' }).click()
+  await expect(other.getByLabel('비밀번호')).toBeVisible()
+  await expect(other.getByText(code)).toHaveCount(0)
+  await expect(other.getByLabel('프로젝트')).toHaveCount(0)
+
+  // FlowMat's own screens take the mark away when someone signs out there.
+  await signIn(page, 'lee')
+  await other.evaluate(() => localStorage.removeItem('flowmat_refresh_cookie'))
+  await expect(page.getByLabel('비밀번호')).toBeVisible()
+})
+
+test('what the last person pressed never goes under the next one\'s name', async ({ page }) => {
+  await signIn(page)
+  const code = await makeJob(page, ['절단'])
+  const task = await openTask(page, code, '절단')
+  // Somebody else signed in to this browser without a word to this tab, and the token has run out.
+  await page.evaluate(() => fetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ userIdOrEmail: 'lee' }) }))
+  const sent: (string | undefined)[] = []
+  await page.route('**/events', (route) => {
+    sent.push(route.request().headers().authorization)
+    return route.fulfill({ status: 401, json: { success: false, data: null, message: '만료' } })
+  })
+  await task.getByRole('button', { name: '시작' }).click()
+  await expect(page.getByLabel('비밀번호')).toBeVisible()
+  expect(sent).toEqual(['Bearer kim'])
+})
+
+test('a proxy without an answer behind it is told in Korean, keeps the sign-in and the address, and a change says to look first', async ({ page }) => {
+  const badGateway = { status: 502, contentType: 'text/html', body: '<html><h1>502 Bad Gateway</h1></html>' }
+  await signIn(page)
+  await page.getByRole('link', { name: '현황' }).click()
+  await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
+  await page.route('**/api/auth/refresh', (route) => route.fulfill(badGateway))
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('서버에 닿지 않습니다')
+  await expect(page.getByLabel('비밀번호')).toBeHidden()
+  await page.unrouteAll()
+  await page.getByRole('button', { name: '다시 시도' }).click()
+  await expect(page.getByRole('heading', { name: '진행 현황' })).toBeVisible()
+
+  await page.getByRole('link', { name: '설비' }).click()
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('설비 이름').fill('톱')
+  await page.route('**/mes-api/equipments', (route) => route.fulfill(badGateway))
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('서버에 닿지 않습니다. 연결을 확인하세요. 저장됐는지 먼저 확인한 뒤 다시 하세요.')
+  await page.unrouteAll()
+  await page.route('**/mes-api/equipments', (route) => route.fulfill({ status: 503, json: { success: false, data: null, message: 'Service Unavailable' } }))
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('서버에 문제가 생겼습니다. 저장됐는지 먼저 확인한 뒤 다시 하세요.')
+})
+
 test('equipment gets shifts and downtime, and a routing step picks it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page)

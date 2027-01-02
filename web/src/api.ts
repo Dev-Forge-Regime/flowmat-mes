@@ -6,6 +6,16 @@ let onSignedOut: () => void = () => {}
 
 export function whenSignedOut(listener: () => void) {
   onSignedOut = listener
+  session.whenEnded(listener)
+}
+
+/** Whose screens these are, once FlowMat has said so. */
+let caller: string | null = null
+
+async function me(): Promise<{ userId: string }> {
+  const answer = await call<{ userId: string }>('GET', '/api/users/me')
+  caller = answer.userId
+  return answer
 }
 
 function sendAsCaller(method: string, url: string, body?: unknown) {
@@ -14,12 +24,21 @@ function sendAsCaller(method: string, url: string, body?: unknown) {
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  // Signed out while something was still at work: it must not go on as the next person.
+  if (session.accessToken() === null) throw new ApiError(401, '로그아웃했습니다. 다시 로그인하세요.')
+  const mine = caller
   try {
     return (await sendAsCaller(method, url, body)) as T
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error
     // When the new token cannot be fetched for lack of an answer, this throws that and the person stays signed in.
     if (!(await session.renew())) {
+      onSignedOut()
+      throw error
+    }
+    // The browser's sign-in may be someone else's by now, and nothing of the last person goes under that name.
+    if (mine !== null && url !== '/api/users/me' && ((await sendAsCaller('GET', '/api/users/me')) as { userId: string }).userId !== mine) {
+      session.forget()
       onSignedOut()
       throw error
     }
@@ -300,7 +319,7 @@ export type RevisionContent = {
 }
 
 export const api = {
-  me: () => call<{ userId: string }>('GET', '/api/users/me'),
+  me,
   projects: () => call<Project[]>('GET', '/api/projects'),
 
   /** Names come from FlowMat straight to the screen; this service keeps ids only. */
