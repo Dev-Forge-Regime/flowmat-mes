@@ -3,6 +3,7 @@ import { api, whenSignedOut, type Project } from './api'
 import { BoardPage } from './BoardPage'
 import { EquipmentPage } from './EquipmentPage'
 import { messageOf, useStored } from './hooks'
+import { MachineCheckPage } from './MachineCheckPage'
 import { MachineDayPage } from './MachineDayPage'
 import { OperatorPage } from './OperatorPage'
 import { PeoplePage } from './PeoplePage'
@@ -13,6 +14,7 @@ import { session } from './session'
 
 const PAGES = [
   ['work', '작업'],
+  ['checks', '점검'],
   ['board', '현황'],
   ['machines', '가동'],
   ['reasons', '사유'],
@@ -132,6 +134,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {projects?.length === 0 && <p className="empty">들어가 있는 프로젝트가 없습니다. FlowMat에서 프로젝트를 만들거나 초대를 받으세요.</p>}
         {project && page === 'work' && <OperatorPage key={project.projectId} projectId={project.projectId} userId={userId} />}
         {project && page === 'board' && <BoardPage key={project.projectId} projectId={project.projectId} />}
+        {project && page === 'checks' && <MachineCheckPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'machines' && <MachineDayPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'reasons' && <ReasonPage key={project.projectId} projectId={project.projectId} />}
         {project && page === 'equipment' && <EquipmentPage key={project.projectId} projectId={project.projectId} />}

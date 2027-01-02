@@ -3,6 +3,7 @@ import { api, type Job, type JobStep, type Press, type Reason, type Routing } fr
 import { resultOf } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
+import { WrongChecks } from './MachineCheckPage'
 import { RaiseNcr, type Problem } from './RaiseNcr'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
 
@@ -11,6 +12,8 @@ export function BoardPage({ projectId }: { projectId: string }) {
   const [week, setWeek] = useState(false)
   const read = useCallback(() => api.board(projectId, week ? today(7) : undefined), [projectId, week])
   const { data: jobs, error, reload } = usePolled(read, 10)
+  const readChecks = useCallback(() => api.machineChecks(projectId), [projectId])
+  const checks = usePolled(readChecks, 30)
   const [adding, setAdding] = useState(false)
   const [cancelling, setCancelling] = useState<Job | null>(null)
   const [fixing, setFixing] = useState<{ job: Job; step: JobStep } | null>(null)
@@ -35,6 +38,8 @@ export function BoardPage({ projectId }: { projectId: string }) {
       </div>
       {notice && <p role="status" className="notice">{notice}</p>}
       <dl className="figures">{counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+      {checks.error && !error && <p role="alert" className="error">설비 점검을 읽지 못했습니다. {checks.error}</p>}
+      {checks.data && <WrongChecks projectId={projectId} checks={checks.data} onChanged={() => void checks.reload()} />}
       <label className="check"><input type="checkbox" checked={week} onChange={(event) => setWeek(event.target.checked)} /> 앞으로 7일 것도 보기</label>
       {error && <p role="alert" className="error">{error}{jobs && ' 마지막으로 읽은 내용입니다.'}</p>}
       {!jobs && !error && <p className="empty">작업을 읽는 중…</p>}

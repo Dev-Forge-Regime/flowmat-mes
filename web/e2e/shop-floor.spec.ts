@@ -687,6 +687,112 @@ test('a machine stops and runs again, and a forgotten stop is ended at the right
   await looksRight(page)
 })
 
+for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true]] as const) {
+  test(`a machine is checked before work on a ${name}, and what was wrong stays on the board until something was done`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page)
+    if (dark) await page.getByRole('button', { name: '어둡게' }).click()
+    const press = `프레스 ${Date.now()}`
+    await page.getByRole('link', { name: '설비' }).click()
+    await page.getByRole('button', { name: '설비 더하기' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('설비 이름').fill(press)
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('link', { name: '점검' }).click()
+    const card = page.getByRole('listitem', { name: press })
+    await expect(card).toContainText('목록 없음')
+    await card.getByRole('button', { name: '점검 목록' }).click()
+    for (const index of [1, 2]) {
+      await dialog.getByRole('button', { name: '점검 더하기' }).click()
+      await dialog.getByLabel(`${index}번째 점검`, { exact: true }).fill(['안전 덮개가 닫히나요?', '유압'][index - 1]!)
+    }
+    await dialog.getByLabel('2번째 값을 잼').check()
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('한계를 하나 이상')
+    await dialog.getByLabel('2번째 아래 한계').fill('4')
+    await dialog.getByLabel('2번째 위 한계').fill('6')
+    await dialog.getByLabel('2번째 단위').fill('bar')
+    await looksRight(page)
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(card).toContainText('아직 안 함')
+    await page.getByRole('link', { name: '작업', exact: true }).click()
+    await expect(page.getByText('오늘 점검하지 않은 설비:')).toContainText(press)
+    await looksRight(page)
+    await page.getByRole('link', { name: '점검하기' }).click()
+
+    // Nothing is good before it is answered, and a lost answer makes no second check.
+    await card.getByRole('button', { name: '점검하기' }).click()
+    await dialog.getByRole('button', { name: '안전 덮개가 닫히나요? 이상' }).click()
+    await dialog.getByLabel('안전 덮개가 닫히나요? 메모').fill('경첩이 헐거움')
+    await dialog.getByRole('button', { name: '남은 것 1개' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('유압')
+    await dialog.getByLabel('유압 값 (bar)').fill('6.5')
+    await expect(dialog).toContainText('한계를 벗어났습니다')
+    await looksRight(page)
+    await page.screenshot({ path: info.outputPath('check.png') })
+    await page.route('**/sheets', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+    await dialog.getByRole('button', { name: '점검 적기' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('닿지 않습니다')
+    await dialog.getByRole('button', { name: '점검 적기' }).click()
+    await expect(card).toContainText('점검함')
+
+    // The gauge was read wrongly: the first answer stays in sight.
+    await card.getByText('이상 2개').click()
+    await card.getByRole('button', { name: '유압 답 고치기' }).click()
+    await dialog.getByLabel('맞는 값').fill('5.6')
+    await dialog.getByLabel('고치는 까닭').fill('눈금을 잘못 읽음')
+    await dialog.getByRole('button', { name: '고치기' }).click()
+    await expect(card).toContainText('5.6 bar · 김공장 고침, 전에는 6.5 (눈금을 잘못 읽음)')
+
+    await page.getByRole('link', { name: '현황' }).click()
+    const wrong = page.getByRole('region', { name: '점검에서 나온 이상' })
+    await expect(wrong).toContainText(`${press} 안전 덮개가 닫히나요? · 경첩이 헐거움`)
+    await expect(wrong.getByRole('listitem').filter({ hasText: press })).toHaveCount(1)
+    await looksRight(page)
+    await wrong.getByRole('button', { name: `${press} 안전 덮개가 닫히나요? 한 일 적기` }).click()
+    await dialog.getByLabel('무엇을 했나요?').fill('경첩을 조임')
+    await dialog.getByRole('button', { name: '적기' }).click()
+    await expect(page.getByText(press)).toHaveCount(0)
+
+    await page.getByRole('link', { name: '점검' }).click()
+    await card.getByRole('button', { name: '한 달 보기' }).click()
+    const sheet = page.getByRole('region', { name: '점검표' })
+    await expect(sheet.getByRole('cell', { name: '5.6*' })).toBeVisible()
+    await expect(sheet).toContainText('한 일: 경첩을 조임 (김공장')
+    await expect(sheet).toContainText('김공장 고침, 전에는 6.5 (눈금을 잘못 읽음)')
+    await looksRight(page)
+    await page.screenshot({ path: info.outputPath('month.png'), fullPage: true })
+  })
+}
+
+test('a month of twenty questions prints on one page, also with a remark on every day', async ({ page }, info) => {
+  await signIn(page)
+  const press = `선반 ${Date.now()}`
+  await page.getByRole('link', { name: '설비' }).click()
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  await page.getByRole('dialog').getByLabel('설비 이름').fill(press)
+  await page.getByRole('dialog').getByRole('button', { name: '저장' }).click()
+  const items = Array.from({ length: 20 }, (_, index) => ({ itemId: `i${index}`, itemNo: index + 1, question: `${index + 1}번 윤활유와 덮개 상태`, measured: index % 4 === 0, unit: index % 4 === 0 ? 'bar' : null, lowerLimit: index % 4 === 0 ? 4 : null, upperLimit: index % 4 === 0 ? 6 : null }))
+  const days = Array.from({ length: 31 }, (_, index) => {
+    const day = `2026-12-${String(index + 1).padStart(2, '0')}`
+    const answers = items.map((one) => ({
+      answerId: `${day}${one.itemId}`, itemId: one.itemId, value: one.measured ? 5.25 : null, passed: one.itemNo !== 2, note: one.itemNo === 2 ? '조금 샘' : null, answeredBy: 'kim', answeredAt: `${day}T00:00:00Z`,
+      replacesId: null, replaceReason: null, replaced: false, fix: one.itemNo === 2 ? { done: '닦고 다시 채움', doneBy: 'kim', doneAt: `${day}T01:00:00Z` } : null,
+    }))
+    return { day, state: 'done', sheet: { sheetId: day, equipmentId: 'm', day, listId: 'l', checkedBy: 'kim', checkedAt: `${day}T00:00:00Z`, answers } }
+  })
+  await page.route('**/month?**', (route) => route.fulfill({ json: { success: true, message: null, data: {
+    equipmentId: 'm', equipmentName: press, month: new URL(route.request().url()).searchParams.get('month'), lists: [{ listId: 'l', versionNo: 1, effectiveFrom: '2026-01-01', createdBy: 'kim', items }], days,
+  } } }))
+  await page.getByRole('link', { name: '점검' }).click()
+  await page.getByRole('listitem', { name: press }).getByRole('button', { name: '한 달 보기' }).click()
+  await expect(page.getByRole('region', { name: '점검표' })).toContainText('점검함 31일')
+  const pdf = await page.pdf({ path: info.outputPath('month.pdf'), preferCSSPageSize: true })
+  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1)
+})
+
 test('the foreman sees where the time of a machine went, and what keeps a rate from being known', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page)
