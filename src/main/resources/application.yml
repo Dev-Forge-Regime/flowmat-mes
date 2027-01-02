@@ -16,11 +16,14 @@ spring:
     open-in-view: false
 
 server:
+  shutdown: graceful
   port: ${MES_PORT:8082}
 
 mes:
   # The day a routing is in force is a day in this zone.
   zone: ${MES_ZONE:Asia/Seoul}
+  # A folder of built screens to serve under /mes/; the image sets it. Empty: the API only.
+  screens: ${MES_SCREENS:}
   identity:
     # Who answers who is signed in and what they may do. flowmat is the only one yet.
     provider: ${MES_IDENTITY_PROVIDER:flowmat}
