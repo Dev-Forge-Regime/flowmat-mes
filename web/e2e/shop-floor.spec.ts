@@ -888,7 +888,7 @@ test('the foreman sees where the time of a machine went, and what keeps a rate f
       plannedMinutes: 480, maintenanceMinutes: 30, runMinutes: 300, outsideMinutes: 120, unconfirmedMinutes: 60, clockRunMinutes: 0, datesWithoutShifts: 0,
       standing: [{ kind: 'stop', reason: '고장', times: 2, minutes: 120, clockMinutes: 0 }, { kind: 'none', reason: null, times: 1, minutes: 60, clockMinutes: 0 }],
       made: [{ unit: 'EA', good: 180, defect: 20 }], workedMinutes: 420, standardMinutes: 315,
-      availability: 0.625, performance: 0.75, quality: 0.9, oee: 0.4219, missing: [],
+      availability: 0.625, performance: 0.75, quality: 0.9, oee: 0.4219, missing: [], leftOn: ['7번 절단'],
     }
     answer.data = {
       withoutMachine: 1, machines: [{ equipmentId: 'm', equipmentName: press, total: figures, days: [{ day: '2026-05-04', figures }, { day: '2026-05-05', figures }] }],
@@ -899,6 +899,7 @@ test('the foreman sees where the time of a machine went, and what keeps a rate f
   await page.getByRole('link', { name: '가동' }).click()
   await expect(page.getByRole('region', { name: '이번 주 가장 많이 놓친 시간' }).getByRole('listitem').first()).toContainText('설비 정지: 고장2시간 0분')
   await expect(card).toContainText('42.2%')
+  await expect(card).toContainText('아무도 누르지 않은 작업이 있습니다: 7번 절단')
   await expect(card).toContainText('돌아간 5시간 0분 ÷ 계획 8시간 0분')
   await expect(card).toContainText('기준 5시간 15분 ÷ 작업 7시간 0분')
   await looksRight(page)

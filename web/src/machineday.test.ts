@@ -4,7 +4,7 @@ import { daysOf, lossName, notes, percent } from './machineday'
 
 const figures: MachineFigures = {
   plannedMinutes: 480, maintenanceMinutes: 0, runMinutes: 300, outsideMinutes: 0, unconfirmedMinutes: 0, clockRunMinutes: 0, datesWithoutShifts: 0,
-  standing: [], made: [], workedMinutes: 300, standardMinutes: null, availability: 0.625, performance: null, quality: null, oee: null, missing: [],
+  standing: [], made: [], workedMinutes: 300, standardMinutes: null, availability: 0.625, performance: null, quality: null, oee: null, missing: [], leftOn: [],
 }
 
 test('weeks begin on Monday, and months and years are crossed', () => {
@@ -31,5 +31,6 @@ test('the notes name what to enter', () => {
   const silent = notes({ ...figures, missing: [{ kind: 'nothing_made', steps: [] }, { kind: 'no_quantity', steps: ['1', '2', '3', '4', '5', '6'] }] })
   expect(silent).toHaveLength(1)
   expect(silent[0]).toContain('5 외 1개')
+  expect(notes({ ...figures, leftOn: ['4번 조립'] })[0]).toContain('4번 조립')
   expect(notes({ ...figures, performance: 1.2, datesWithoutShifts: 2 })).toHaveLength(2)
 })

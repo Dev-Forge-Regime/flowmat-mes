@@ -36,11 +36,12 @@ public record MachineDaysResponse(LocalDate from, LocalDate to, List<MachineLoss
      * @param workedMinutes time worked on each job, added up; more than it ran when jobs overlap
      * @param standardMinutes time the routing gives for what was made, or null when it is not known for all of it
      * @param missing what keeps a figure from being known
+     * @param leftOn steps begun outside the planned time that ran on for over four hours without a press; counted, but perhaps never paused
      */
     public record Figures(BigDecimal plannedMinutes, BigDecimal maintenanceMinutes, BigDecimal runMinutes, BigDecimal outsideMinutes,
                           BigDecimal unconfirmedMinutes, BigDecimal clockRunMinutes, int datesWithoutShifts, List<Loss> standing, List<Made> made,
                           BigDecimal workedMinutes, BigDecimal standardMinutes, BigDecimal availability, BigDecimal performance,
-                          BigDecimal quality, BigDecimal oee, List<Missing> missing) {
+                          BigDecimal quality, BigDecimal oee, List<Missing> missing, List<String> leftOn) {
     }
 
     /** {@code kind}: stop, breakdown (written in the plan), pause, none (nobody recorded anything), slow or defect. */

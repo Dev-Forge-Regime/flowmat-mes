@@ -27,7 +27,7 @@ Each moment of a machine counts once. What comes first in this order has it: a s
 | MD1 | Jobs that overlap | The machine ran once. For performance each job's own time is added up, so two jobs at once do not look twice as fast; a machine that truly makes both at once therefore looks slower than it is |
 | MD2 | A stop inside a pause, or while a job runs on | As the stop |
 | MD3 | One job paused while another runs | As running. Of several pauses at once the last one begun says why |
-| MD4 | Work outside the planned time | Apart, and never in availability. **Only as far as a press in that same stretch shows somebody was there**: overtime ended at 20:00 counts, a job left running over lunch or through the night does not, and that time is shown as not counted. A job begun after the shift and never paused does count until the next shift |
+| MD4 | Work outside the planned time | Apart, and never in availability. **Only as far as a press in that same stretch shows somebody was there**: overtime ended at 20:00 counts, a job left running over lunch or through the night does not, and that time is shown as not counted. A job begun after the shift and never paused does count until the next shift; when nobody pressed anything for over four hours, the machine's card names it |
 | MD5 | A running job, a lasting stop or pause | Up to now, as the plan is |
 | MD6 | Days off and holidays | No planned time, so no availability; work on them is outside |
 | MD7 | Midnight | Time is split there, also a night shift's. The day is the project's |
