@@ -15,7 +15,17 @@ A job is one item to make on a day, by the routing revision approved for that da
 | JB9 | Members read; editors create, work and cancel | 403 |
 | JB10 | `pause` and defective quantities may carry a reason from the project's list; a press without one still counts, as "no reason" | 400 when the reason is of the other kind or not on the list |
 | JB11 | Reasons are switched off, never removed. Editors keep the list | 403 |
-| JB12 | A pause lasts from its press to the step's next `start` or `finish`, or until the job is cancelled, nights and breaks included. It counts on the day it began | |
+| JB12 | A pause lasts from its press to the step's next `start` or `finish`, or until the job is cancelled. It counts on the day it began, and only in working hours | |
+
+### Which hours count
+
+Totals of pauses and of [stops](equipment.md#stops) leave out nights, breaks between shifts and holidays:
+
+1. The machine's shifts, when the step or the stop has a machine with shifts.
+2. Else, for a pause, the shifts of the person who pressed it, less their days off.
+3. Else the clock, and the answer says so.
+
+`leftOut` is what was not counted, in minutes, and `byClock` how many were counted by the clock, in full or for dates before the first shifts. The screens show both, so that nobody takes a total for the time on the clock. A break counts unless the shifts leave it out, such as 09:00–12:00 and 13:00–18:00. Planned downtime is not left out, because a breakdown is often written down both ways.
 
 ### Checks
 
@@ -47,8 +57,8 @@ Presses are kept in `job_step_event` and never changed. Changes to one job are s
 | POST | `/api/jobs/{jobId}/cancel` | Cancel: `reason` |
 | POST | `/api/job-steps/{jobStepId}/events` | Press: `requestId`, `kind`, `goodQuantity`, `defectQuantity`, `reasonId` |
 | POST | `/api/job-steps/{jobStepId}/checks` | Result of a check: `requestId`, `checkId`, `value` or `passed`, `note` |
-| GET, PUT | `/api/reasons` | List (`projectId`); add or switch one: `projectId`, `kind` (`pause`, `defect`), `name`, `active` |
-| GET | `/api/reasons/totals?projectId=&from=&to=` | Minutes paused and defective quantity by reason, largest first; the last 7 days by default |
+| GET, PUT | `/api/reasons` | List (`projectId`); add or switch one: `projectId`, `kind` (`pause`, `defect`, `stop`), `name`, `active` |
+| GET | `/api/reasons/totals?projectId=&from=&to=` | Minutes paused and stopped and defective quantity by reason, largest first; the last 7 days by default |
 
 ## Not decided
 

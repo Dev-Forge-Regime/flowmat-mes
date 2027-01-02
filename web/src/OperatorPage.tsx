@@ -4,6 +4,8 @@ import { Checks } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
 import { RaiseNcr } from './RaiseNcr'
+import { useNames } from './names'
+import { StopBar, useStops } from './Stops'
 import { decided, useUnsent, type Unsent } from './unsent'
 import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
 
@@ -22,6 +24,8 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const [chosen, setChosen] = useState<string | null>(null)
   const [asking, setAsking] = useState<'pause' | 'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
+  const stops = useStops(projectId)
+  const { name } = useNames(projectId)
   const [reporting, setReporting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -128,6 +132,10 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
         <section className="task-detail panel" aria-label="고른 작업">
           <button className="back" onClick={() => setChosen(null)}>← 목록</button>
           <TaskDetail task={task} />
+          {task.step.equipmentId && task.step.equipmentName && (
+            <StopBar key={task.step.equipmentId} equipmentId={task.step.equipmentId} equipmentName={task.step.equipmentName} open={stops.openOf(task.step.equipmentId)}
+              reasons={stops.reasons} name={name} onChanged={() => void stops.reload()} />
+          )}
             <div className="actions">
               {(task.step.status === 'ready' || task.step.status === 'paused') && (
                 <button className="primary huge" disabled={held} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
