@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type Equipment, type EquipmentSchedule, type EquipmentStatus, type EquipmentToday, type DowntimeAt } from './api'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
+import { useNames } from './names'
 import { ShiftEditor, when } from './ShiftEditor'
-import { instantIn, number, parseQuantity } from './work'
+import { StopBar, StopList, useStops } from './Stops'
+import { duration, instantIn, number, parseQuantity } from './work'
 
 const STATUS: Record<EquipmentStatus, string> = { active: '쓰는 중', maintenance: '정비 중', inactive: '안 씀' }
 const BADGE: Record<EquipmentStatus, string> = { active: 'done', maintenance: 'paused', inactive: 'retired' }
@@ -16,8 +18,17 @@ export function EquipmentPage({ projectId }: { projectId: string }) {
     return { list, today: new Map(today.map((one) => [one.equipmentId, one])) }
   }, [projectId])
   const { data, error, reload } = usePolled(read, 60)
+  const stops = useStops(projectId)
+  const { name } = useNames(projectId)
   const [editing, setEditing] = useState<Equipment | 'new' | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
+
+  const stopped = (equipmentId: string) => {
+    const total = stops.data?.machines.find((one) => one.equipmentId === equipmentId)
+    return total && (
+      <p>최근 7일 정지 {total.times}번, {duration(total.minutes * 60)}{total.leftOutMinutes >= 1 && ` · 교대 밖 ${duration(total.leftOutMinutes * 60)}은 뺌`}{total.byClock > 0 && ' · 교대가 없어 밤까지 셈'}</p>
+    )
+  }
 
   if (!data) return error ? <p role="alert" className="error">{error}</p> : <p className="empty">설비를 읽는 중…</p>
   return (
@@ -35,13 +46,19 @@ export function EquipmentPage({ projectId }: { projectId: string }) {
               <h2>{one.equipmentName} <span className={`badge ${BADGE[one.equipmentStatus]}`}>{STATUS[one.equipmentStatus]}</span></h2>
               <div className="row">
                 <button onClick={() => setEditing(one)}>고치기</button>
-                <button aria-expanded={chosen === one.equipmentId} onClick={() => setChosen(chosen === one.equipmentId ? null : one.equipmentId)}>일하는 시간</button>
+                <button aria-expanded={chosen === one.equipmentId} onClick={() => setChosen(chosen === one.equipmentId ? null : one.equipmentId)}>시간과 정지</button>
               </div>
             </div>
             <p className="muted">
               {[one.equipmentCode, one.details.location, one.details.capacityPerHour !== null && `시간당 ${number(one.details.capacityPerHour)}`].filter(Boolean).join(' · ') || '자세한 내용 없음'}
             </p>
+            {(one.equipmentStatus !== 'inactive' || stops.openOf(one.equipmentId)) && (
+              <StopBar equipmentId={one.equipmentId} equipmentName={one.equipmentName} open={stops.openOf(one.equipmentId)} reasons={stops.reasons} name={name}
+                onChanged={() => void stops.reload()} />
+            )}
+            {stopped(one.equipmentId)}
             {one.equipmentStatus !== 'inactive' && <Today today={data.today.get(one.equipmentId)} />}
+            {chosen === one.equipmentId && <StopList stops={stops.data?.stops.filter((stop) => stop.equipmentId === one.equipmentId) ?? []} name={name} onChanged={() => void stops.reload()} />}
             {chosen === one.equipmentId && <Schedule equipment={one} onChanged={() => void reload()} />}
           </li>
         ))}
@@ -56,12 +73,12 @@ function Today({ today }: { today?: EquipmentToday }) {
   const say = (one: DowntimeAt) => `${DOWNTIME[one.downtimeType] ?? one.downtimeType} ${when(one.startsAt)} ~ ${when(one.endsAt)}${one.reason ? ` · ${one.reason}` : ''}`
   return (
     <>
-      {today.now && <p className="unsent"><strong>지금 정지</strong> {say(today.now)}</p>}
+      {today.now && <p className="unsent"><strong>계획된 정지 중</strong> {say(today.now)}</p>}
       <dl className="figures">
         <div><dt>오늘 쓸 수 있는 시간</dt><dd>{number(today.todayHours)}시간</dd></div>
         <div><dt>일요일까지</dt><dd>{number(today.weekHours)}시간</dd></div>
       </dl>
-      {today.next && <p>다음 정지: {say(today.next)}</p>}
+      {today.next && <p>다음 계획 정지: {say(today.next)}</p>}
     </>
   )
 }
@@ -162,7 +179,7 @@ function Schedule({ equipment, onChanged }: { equipment: Equipment; onChanged: (
       <p className="muted">{schedule.calendar ? `한 주에 ${number(schedule.calendar.weeklyHours)}시간입니다.` : '교대가 없어 하루 종일 쓰는 것으로 봅니다.'} 고치면 오늘부터 적용됩니다.</p>
       <ShiftEditor key={JSON.stringify(schedule.calendar?.shifts)} shifts={schedule.calendar?.shifts ?? []}
         onSave={(shifts) => void run(() => (shifts.length ? api.setCalendar(id, shifts) : api.removeCalendar(id)), '교대를 저장했습니다.')} />
-      <h3>정지</h3>
+      <h3>계획된 정지</h3>
       <ul className="stack">
         {schedule.downtimes.map((one) => (
           <li key={one.downtimeId} className="row">

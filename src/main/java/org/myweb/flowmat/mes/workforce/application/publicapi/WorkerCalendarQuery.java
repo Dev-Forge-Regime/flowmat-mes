@@ -1,5 +1,6 @@
 package org.myweb.flowmat.mes.workforce.application.publicapi;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Map;
@@ -21,4 +22,7 @@ public interface WorkerCalendarQuery {
      * as a work order's.
      */
     Map<String, WorkerTime> workingTime(String projectId, Collection<String> userIds, OffsetDateTime from, OffsetDateTime to);
+
+    /** Each project date from {@code first} to {@code last}, with all that is needed read once: whether shifts are known on it, and its time. */
+    Map<LocalDate, WorkerTime> workingDays(String projectId, String userId, LocalDate first, LocalDate last);
 }
