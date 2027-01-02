@@ -1,0 +1,22 @@
+# One site: the MES's screens under /mes/, its API under /mes-api/, and FlowMat for everything else.
+# SITE is a name such as https://erp.example.com, for which Caddy gets a certificate by itself, or http://localhost for a trial.
+{$SITE} {
+	encode zstd gzip
+
+	@mes path /mes /mes/*
+	handle @mes {
+		header X-Content-Type-Options nosniff
+		header X-Frame-Options DENY
+		header Referrer-Policy strict-origin-when-cross-origin
+		reverse_proxy mes:8082
+	}
+
+	handle_path /mes-api/* {
+		rewrite * /api{uri}
+		reverse_proxy mes:8082
+	}
+
+	handle {
+		reverse_proxy {$FLOWMAT_ORIGIN}
+	}
+}
