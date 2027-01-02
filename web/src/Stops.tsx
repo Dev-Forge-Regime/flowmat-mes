@@ -21,6 +21,27 @@ export function useStops(projectId: string) {
   return { data, error, reload, reasons, openOf }
 }
 
+/** Writes down that a machine stands still, since now or since a time. */
+export function StopDialog({ equipmentId, equipmentName, reasons, onClose }: { equipmentId: string; equipmentName: string; reasons: Reason[]; onClose: () => void }) {
+  return (
+    <FormDialog title={`${equipmentName} 정지`} action="정지 적기" onClose={onClose} onSend={(form, requestId) => api.startStop({
+      requestId, equipmentId, reasonId: textOf(form, 'reason'), note: textOf(form, 'note'), startedAt: instantOf(form, 'from'), endedAt: instantOf(form, 'to'),
+    })}>
+      {reasons.length > 0 && (
+        <label>왜 멈췄나요?<select name="reason" autoFocus><option value="">사유 없음</option>{reasons.map((one) => <option key={one.reasonId} value={one.reasonId}>{one.name}</option>)}</select></label>
+      )}
+      <label>메모<input name="note" maxLength={500} /></label>
+      <details>
+        <summary>지금이 아니면 시각 적기</summary>
+        <div className="stack">
+          <label>멈춘 때<input name="from" type="datetime-local" /></label>
+          <label>다시 돌아간 때(이미 끝났으면)<input name="to" type="datetime-local" /></label>
+        </div>
+      </details>
+    </FormDialog>
+  )
+}
+
 /** Whether the machine stands still, and the button that says it does or runs again. */
 export function StopBar({ equipmentId, equipmentName, open, reasons, name, onChanged }: {
   equipmentId: string; equipmentName: string; open: Stop | null; reasons: Reason[]; name: (userId: string) => string; onChanged: () => void
@@ -39,23 +60,7 @@ export function StopBar({ equipmentId, equipmentName, open, reasons, name, onCha
       <div className="row">
         {open ? <button className="primary big" onClick={() => setAsking('end')}>{equipmentName} 다시 돌아감</button> : <button onClick={() => setAsking('start')}>{equipmentName} 정지</button>}
       </div>
-      {asking === 'start' && (
-        <FormDialog title={`${equipmentName} 정지`} action="정지 적기" onClose={close} onSend={(form, requestId) => api.startStop({
-          requestId, equipmentId, reasonId: textOf(form, 'reason'), note: textOf(form, 'note'), startedAt: instantOf(form, 'from'), endedAt: instantOf(form, 'to'),
-        })}>
-          {reasons.length > 0 && (
-            <label>왜 멈췄나요?<select name="reason" autoFocus><option value="">사유 없음</option>{reasons.map((one) => <option key={one.reasonId} value={one.reasonId}>{one.name}</option>)}</select></label>
-          )}
-          <label>메모<input name="note" maxLength={500} /></label>
-          <details>
-            <summary>지금이 아니면 시각 적기</summary>
-            <div className="stack">
-              <label>멈춘 때<input name="from" type="datetime-local" /></label>
-              <label>다시 돌아간 때(이미 끝났으면)<input name="to" type="datetime-local" /></label>
-            </div>
-          </details>
-        </FormDialog>
-      )}
+      {asking === 'start' && <StopDialog equipmentId={equipmentId} equipmentName={equipmentName} reasons={reasons} onClose={close} />}
       {asking === 'end' && open && (
         <FormDialog title={`${equipmentName} 다시 돌아감`} action="정지 끝내기" onClose={close} onSend={(form) => api.endStop(open.stopId, instantOf(form, 'to'))}>
           <p>{when(open.startedAt)}부터 정지였습니다. 지금 끝났으면 그대로 누르세요.</p>

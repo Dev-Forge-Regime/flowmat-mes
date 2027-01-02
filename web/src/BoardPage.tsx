@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type Job, type JobStep, type Press, type Reason, type Routing } from './api'
 import { resultOf } from './Checks'
 import { Dialog } from './Dialog'
+import { HelpBoard } from './Help'
 import { messageOf, usePolled } from './hooks'
 import { WrongChecks } from './MachineCheckPage'
 import { MachineOrders } from './MachineOrders'
@@ -9,7 +10,7 @@ import { RaiseNcr, type Problem } from './RaiseNcr'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
 
 /** The foreman's screen: what runs, what is paused, what is late, and new jobs. */
-export function BoardPage({ projectId }: { projectId: string }) {
+export function BoardPage({ projectId, userId }: { projectId: string; userId: string }) {
   const [week, setWeek] = useState(false)
   const read = useCallback(() => api.board(projectId, week ? today(7) : undefined), [projectId, week])
   const { data: jobs, error, reload } = usePolled(read, 10)
@@ -38,6 +39,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
         <button className="primary" onClick={() => setAdding(true)}>작업 만들기</button>
       </div>
       {notice && <p role="status" className="notice">{notice}</p>}
+      <HelpBoard projectId={projectId} userId={userId} />
       <dl className="figures">{counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
       {checks.error && !error && <p role="alert" className="error">설비 점검을 읽지 못했습니다. {checks.error}</p>}
       {checks.data && <WrongChecks projectId={projectId} checks={checks.data} onChanged={() => void checks.reload()} />}

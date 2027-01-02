@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type Equipment, type EquipmentSchedule, type EquipmentStatus, type EquipmentToday, type DowntimeAt } from './api'
 import { Dialog } from './Dialog'
+import { HelpBar } from './Help'
+import { useHelpCalls } from './helpcalls'
 import { messageOf, usePolled } from './hooks'
 import { useNames } from './names'
 import { ShiftEditor, when } from './ShiftEditor'
@@ -12,13 +14,14 @@ const BADGE: Record<EquipmentStatus, string> = { active: 'done', maintenance: 'p
 const DOWNTIME: Record<string, string> = { maintenance: '정비', breakdown: '고장', other: '그 밖' }
 
 /** The project's equipment, when each works, and when it is down. */
-export function EquipmentPage({ projectId }: { projectId: string }) {
+export function EquipmentPage({ projectId, userId }: { projectId: string; userId: string }) {
   const read = useCallback(async () => {
     const [list, today] = await Promise.all([api.equipments(projectId), api.equipmentToday(projectId)])
     return { list, today: new Map(today.map((one) => [one.equipmentId, one])) }
   }, [projectId])
   const { data, error, reload } = usePolled(read, 60)
   const stops = useStops(projectId)
+  const help = useHelpCalls(projectId)
   const { name } = useNames(projectId)
   const [editing, setEditing] = useState<Equipment | 'new' | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -56,6 +59,7 @@ export function EquipmentPage({ projectId }: { projectId: string }) {
               <StopBar equipmentId={one.equipmentId} equipmentName={one.equipmentName} open={stops.openOf(one.equipmentId)} reasons={stops.reasons} name={name}
                 onChanged={() => void stops.reload()} />
             )}
+            <HelpBar place={one.equipmentName} equipmentId={one.equipmentId} jobStepId={null} help={help} stops={stops} name={name} userId={userId} />
             {stopped(one.equipmentId)}
             {one.equipmentStatus !== 'inactive' && <Today today={data.today.get(one.equipmentId)} />}
             {chosen === one.equipmentId && <StopList stops={stops.data?.stops.filter((stop) => stop.equipmentId === one.equipmentId) ?? []} name={name} onChanged={() => void stops.reload()} />}

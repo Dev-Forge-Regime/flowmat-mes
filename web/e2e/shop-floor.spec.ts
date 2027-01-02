@@ -906,6 +906,193 @@ for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet'
   })
 }
 
+for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true]] as const) {
+  test(`help is called with one press and answered on a ${name}`, async ({ page, browser }, info) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page, 'lee')
+    if (dark) await page.getByRole('button', { name: '어둡게' }).click()
+    const press = `사출기 ${Date.now()}`
+    await page.getByRole('link', { name: '설비' }).click()
+    await page.getByRole('button', { name: '설비 더하기' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('설비 이름').fill(press)
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(dialog).toBeHidden()
+    const bar = page.getByRole('region', { name: `${press} 도움 부르기` })
+
+    // The foreman's board, on another terminal, with the sound on.
+    const board = await (await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width, height } })).newPage()
+    await board.addInitScript(() => {
+      const start = OscillatorNode.prototype.start
+      Object.assign(window, { tones: 0 })
+      OscillatorNode.prototype.start = function (...when) { (window as unknown as { tones: number }).tones++; return start.apply(this, when) }
+    })
+    const tones = () => board.evaluate(() => (window as unknown as { tones: number }).tones)
+    await signIn(board)
+    await board.getByRole('link', { name: '현황' }).click()
+    const waiting = board.getByRole('region', { name: '도움을 기다리는 곳' })
+    await expect(waiting).toBeVisible()
+    expect(await tones()).toBe(0)
+    await waiting.getByRole('button', { name: '새로 부르면 소리 내기' }).click()
+    expect(await tones()).toBe(2)
+
+    // The answer is lost, and the same press again makes no second call.
+    await bar.getByLabel('부를 때 메모').fill('원료 떨어짐')
+    await page.route('**/help-calls', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await route.fetch()
+      return route.abort()
+    })
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar.getByRole('alert')).toContainText('닿지 않습니다')
+    await page.unrouteAll()
+    await expect(bar).toContainText('자재 부름')
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar.getByLabel('부를 때 메모')).toHaveValue('')
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar).toContainText('lee이(가) 이미 불렀습니다')
+    await expect(bar.getByText('자재 부름')).toHaveCount(1)
+    await expect(bar).toContainText('아직 아무도 답하지 않음')
+    await looksRight(page)
+    await page.screenshot({ path: info.outputPath('call.png') })
+
+    // Calling stopped nothing; that is a second press.
+    await expect(bar.getByText('설비가 서 있나요?')).toBeVisible()
+    await bar.getByRole('button', { name: '정지도 적기' }).click()
+    await dialog.getByRole('button', { name: '정지 적기' }).click()
+    await expect(page.getByText(`${press} 정지 중`)).toBeVisible()
+    await expect(bar.getByText('설비가 서 있나요?')).toBeHidden()
+
+    const line = waiting.getByRole('listitem').filter({ hasText: press })
+    // As when someone comes back to the screen: it reads at once.
+    const look = (one: Page) => one.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await look(board)
+    await expect(line).toContainText('원료 떨어짐')
+    await expect.poll(tones).toBe(4)
+    await looksRight(board)
+    await board.screenshot({ path: info.outputPath('board.png') })
+
+    // Without a connection old calls are not shown as if they were current.
+    await board.route('**/help-calls?**', (route) => route.abort())
+    await look(board)
+    await expect(waiting).toContainText('연결이 끊겨 지금 누가 부르는지 알 수 없습니다')
+    await expect(line).toHaveCount(0)
+    await looksRight(board)
+    await board.unrouteAll()
+    await look(board)
+    await expect(line).toBeVisible()
+    // It was known before, so it makes no sound again.
+    expect(await tones()).toBe(4)
+
+    // Nor is an empty panel shown when nothing could be read at all.
+    await board.route('**/help-calls?**', (route) => route.abort())
+    await board.reload()
+    await expect(waiting).toContainText('아직 누가 부르는지 읽지 못해 모릅니다')
+    await board.unrouteAll()
+    await look(board)
+
+    await line.getByRole('button', { name: '가는 중' }).click()
+    await expect(line).toContainText('김공장 가는 중')
+    await look(page)
+    await expect(bar).toContainText('김공장 가는 중')
+    await line.getByRole('button', { name: '끝냄' }).click()
+    await board.getByRole('dialog').getByLabel('무엇을 했나요?').fill('원료를 채움')
+    await board.getByRole('dialog').getByRole('button', { name: '끝냄' }).click()
+    await expect(line).toHaveCount(0)
+    await waiting.getByText('이번 주에 답하는 데 걸린 시간').click()
+    await expect(waiting.getByRole('row').filter({ hasText: press })).toContainText('1번—')
+    await looksRight(board)
+    await board.context().close()
+
+    // And one the caller takes back.
+    await look(page)
+    await expect(bar).not.toContainText('자재 부름')
+    await bar.getByRole('button', { name: '정비 부르기' }).click()
+    await bar.getByRole('button', { name: '정비 부른 것 취소' }).click()
+    await expect(bar).not.toContainText('정비 부름')
+  })
+}
+
+test('a shift is handed over and confirmed, and stays as it was', async ({ page, browser }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, 'lee')
+  const press = `선별기 ${Date.now()}`
+  await page.getByRole('link', { name: '설비' }).click()
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('설비 이름').fill(press)
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: `${press} 정지` }).click()
+  await dialog.getByLabel('메모').fill('센서 고장')
+  await dialog.getByRole('button', { name: '정지 적기' }).click()
+  await expect(page.getByText(`${press} 정지 중`)).toBeVisible()
+
+  await page.getByRole('link', { name: '인계' }).click()
+  const live = page.getByRole('region', { name: '지금의 모습' })
+  await expect(live).toContainText('인계 없음')
+  await expect(live.getByRole('listitem').filter({ hasText: press })).toContainText('센서 고장')
+  await looksRight(page)
+  await live.getByRole('button', { name: '이대로 넘기기' }).click()
+  await dialog.getByLabel('남길 말').fill('센서는 내일 옴')
+  await looksRight(page)
+  // The answer is lost, and the same press again is the same handover.
+  await page.route('**/handovers', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+  await dialog.getByRole('button', { name: '넘기기' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('닿지 않습니다')
+  await dialog.getByRole('button', { name: '넘기기' }).click()
+  const handed = page.getByRole('region', { name: '넘긴 내용' })
+  await expect(handed).toContainText('센서는 내일 옴')
+  await expect(handed).toContainText('반장이 한 명이면 스스로 확인해도 됩니다')
+
+  // Each line leads to its place, where the machine runs again.
+  await handed.getByRole('link', { name: press }).click()
+  await page.getByRole('button', { name: `${press} 다시 돌아감` }).click()
+  await dialog.getByRole('button', { name: '정지 끝내기' }).click()
+  await expect(page.getByText(`${press} 정지 중`)).toBeHidden()
+
+  // The next foreman opens the page and finds what waits for them.
+  const next = await (await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width: 1024, height: 768 } })).newPage()
+  await signIn(next)
+  await next.getByRole('button', { name: '어둡게' }).click()
+  await next.getByRole('link', { name: '인계' }).click()
+  const theirs = next.getByRole('region', { name: '넘긴 내용' })
+  await expect(theirs.getByRole('listitem').filter({ hasText: press })).toContainText('센서 고장')
+  await expect(next.getByRole('region', { name: '넘긴 뒤에 달라진 것' })).toContainText(`서 있는 설비: ${press}`)
+  await theirs.getByRole('button', { name: '덧붙이기' }).click()
+  await next.getByRole('dialog').getByLabel('덧붙일 말').fill('센서를 바꿔 다시 돌림')
+  await next.getByRole('dialog').getByRole('button', { name: '덧붙이기' }).click()
+  await expect(theirs).toContainText('센서를 바꿔 다시 돌림 · 김공장')
+  await theirs.getByRole('button', { name: '읽고 확인함' }).click()
+  await expect(theirs).toContainText('확인함 김공장')
+  await looksRight(next)
+  await next.screenshot({ path: info.outputPath('handover.png'), fullPage: true })
+  await next.context().close()
+  await page.getByRole('link', { name: '인계' }).click()
+  await page.getByLabel('교대').selectOption({ index: 0 })
+  await expect(handed).toContainText('확인함 김공장')
+  await looksRight(page)
+})
+
+test('a handover of forty lines prints on one page', async ({ page }, info) => {
+  await signIn(page)
+  const kinds = ['standing', 'call', 'job', 'check_wrong', 'check_undone']
+  const lines = Array.from({ length: 40 }, (_, index) => ({
+    key: `k${index}`, kind: kinds[index % 5], title: `사출기 ${index + 1}호`, detail: '절단 하는 중 40/100, 조립 멈춤 10/100, 포장 대기 0/100 (불량 3)', since: '2026-12-31T05:00:00Z', by: 'kim', goes: null,
+  }))
+  const shift = { day: '2026-12-31', start: '2026-12-31T20:00:00+09:00', end: '2027-01-01T08:00:00+09:00', wholeDay: false, state: 'confirmed', handedBy: 'kim' }
+  await page.route('**/handovers?**', (route) => route.fulfill({ json: { success: true, message: null, data: {
+    shifts: [shift], shift, live: [], open: false, changes: { gone: lines, added: [], changed: [] },
+    handover: { handoverId: 'h', handedBy: 'kim', handedAt: shift.end, note: '금형은 오전에 옵니다.\n3호기는 쓰지 마세요.', lines, confirmedBy: 'kim', confirmedAt: shift.end,
+      notes: [{ noteId: 'n', note: '금형은 오후로 미뤄졌습니다.', addedBy: 'kim', addedAt: shift.end }] },
+  } } }))
+  await page.getByRole('link', { name: '인계' }).click()
+  await expect(page.getByRole('region', { name: '넘긴 내용' })).toContainText('스스로 확인했습니다')
+  await expect(page.getByRole('heading', { name: /20:00~08:00/ })).toBeVisible()
+  const pdf = await page.pdf({ path: info.outputPath('handover.pdf'), preferCSSPageSize: true })
+  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1)
+})
+
 test('the foreman sees where the time of a machine went, and what keeps a rate from being known', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page)
