@@ -12,6 +12,8 @@ export type Help = {
   calls: HelpCalls | null
   /** When it was last known, on this screen's clock, once that is over. */
   lostSince: number | null
+  /** Nothing was ever read, and the last try failed. */
+  unknown: boolean
   reload: () => Promise<void>
 }
 
@@ -34,7 +36,7 @@ export function useHelpCalls(projectId: string): Help {
     }
   }, [])
   const lost = data !== null && (error !== null || now - data.at > STALE_MS)
-  return { calls: lost ? null : data?.calls ?? null, lostSince: lost ? data.at : null, reload }
+  return { calls: lost ? null : data?.calls ?? null, lostSince: lost ? data.at : null, unknown: data === null && error !== null, reload }
 }
 
 /** How long it has waited by the service's clock, in minutes. */

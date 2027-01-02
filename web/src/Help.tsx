@@ -9,8 +9,10 @@ import { duration, number } from './work'
 
 const KINDS = Object.entries(KIND) as [HelpKind, string][]
 
-function Lost({ since: at }: { since: number }) {
-  return <p className="error">연결이 끊겨 지금 누가 부르는지 알 수 없습니다. 마지막으로 읽은 때: {new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</p>
+/** Says that it is not known who waits, so that an empty list is not taken for nobody waiting. */
+function Lost({ help: { lostSince: at, unknown } }: { help: Help }) {
+  if (unknown) return <p className="error">아직 누가 부르는지 읽지 못해 모릅니다. 연결을 확인하세요.</p>
+  return at === null ? null : <p className="error">연결이 끊겨 지금 누가 부르는지 알 수 없습니다. 마지막으로 읽은 때: {new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</p>
 }
 
 /** At a machine or a job: one press calls for help, and what was called for is shown with who is coming. */
@@ -57,7 +59,7 @@ export function HelpBar({ place, equipmentId, jobStepId, help, stops, name, user
   return (
     <section className="stack" aria-label={`${place} 도움 부르기`}>
       <h3>도움 부르기</h3>
-      {help.lostSince !== null && <Lost since={help.lostSince} />}
+      <Lost help={help} />
       {open.length > 0 && help.calls && (
         <ul className="stack">
           {open.map((one) => (
@@ -107,7 +109,7 @@ export function HelpBoard({ projectId, userId }: { projectId: string; userId: st
         <h2>도움을 기다리는 곳 {!!calls?.open.length && <span className="badge late">{calls.open.length}</span>}</h2>
         <button aria-pressed={sound.on} onClick={sound.toggle}>{sound.on ? '소리 끄기' : '새로 부르면 소리 내기'}</button>
       </div>
-      {help.lostSince !== null && <Lost since={help.lostSince} />}
+      <Lost help={help} />
       {calls?.open.length === 0 && <p className="muted">지금 부르는 곳이 없습니다.</p>}
       <p className="hidden" aria-live="polite">{calls && calls.open.length > 0 ? `${calls.open.length}곳이 도움을 기다립니다.` : ''}</p>
       {calls && calls.open.length > 0 && (
