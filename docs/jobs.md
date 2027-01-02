@@ -52,4 +52,4 @@ Presses are kept in `job_step_event` and never changed. Changes to one job are s
 
 ## Not decided
 
-What follows from a wrong result (a defect, a nonconformity, holding a LOT) comes with the rest of M3. Who is working on a shared terminal comes later in the [order of work](benchmark.md#order-of-work).
+Defects and nonconformities are in [quality](quality.md); raising one from a wrong result comes with its screen. Who is working on a shared terminal comes later in the [order of work](benchmark.md#order-of-work).

@@ -1,0 +1,185 @@
+package org.myweb.flowmat.mes.quality;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/** Persistence invariants only; rejecting excess precision or preserving it are both acceptable. */
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+class QualityPrecisionPersistenceRegressionIntegrationTest extends QualityTestSupport {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private JdbcTemplate jdbc;
+
+    @Test
+    void anAcceptedUpperLimitDecisionMustMatchItsPersistedEvidence() throws Exception {
+        checkDecision("1.00004", "standardMax", "1");
+    }
+
+    @Test
+    void anAcceptedLowerLimitDecisionMustMatchItsPersistedEvidence() throws Exception {
+        checkDecision("1", "standardMin", "1.00004");
+    }
+
+    @Test
+    void anAcceptedMeasurementMustRoundTripWithoutChangingItsRecordedValue() throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/quality-inspections", itemId,
+            "\"inspectionType\":\"Precision\",\"measuredValue\":1.00004,\"standardMax\":2");
+        if (rejectedWithoutSaving(result, "quality_inspection", itemId)) {
+            return;
+        }
+        JsonNode response = data(result);
+        BigDecimal stored = jdbc.queryForObject(
+            "select measured_value from quality_inspection where inspection_id = ?", BigDecimal.class,
+            response.path("inspectionId").asString(""));
+        assertThat(stored).as("accepted measurement equals its creation response")
+            .isEqualByComparingTo(response.path("measuredValue").decimalValue());
+        assertThat(list("/api/quality-inspections", itemId).get(0).path("measuredValue").decimalValue())
+            .isEqualByComparingTo(response.path("measuredValue").decimalValue());
+    }
+
+    @Test
+    void anAcceptedPositiveDefectQuantityMustStayPositiveInStorageAndOnRead() throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/defects", itemId, "\"defectType\":\"Precision\",\"quantity\":0.00001");
+        if (rejectedWithoutSaving(result, "defect_log", itemId)) {
+            return;
+        }
+        JsonNode response = data(result);
+        BigDecimal stored = jdbc.queryForObject(
+            "select quantity from defect_log where defect_log_id = ?", BigDecimal.class,
+            response.path("defectLogId").asString(""));
+        assertThat(stored).as("accepted positive quantity stays positive after commit").isPositive();
+        assertThat(list("/api/defects", itemId).get(0).path("quantity").decimalValue()).isPositive();
+    }
+
+    @Test
+    void exactlyRepresentableMeasurementAndInclusiveLimitAreAccepted() throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/quality-inspections", itemId,
+            "\"inspectionType\":\"Precision\",\"measuredValue\":1.0000,\"standardMax\":1.0000");
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(list("/api/quality-inspections", itemId).get(0).path("resultStatus").asString("")).isEqualTo("pass");
+    }
+
+    @Test
+    void theSmallestRepresentablePositiveDefectQuantityIsAccepted() throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/defects", itemId, "\"defectType\":\"Precision\",\"quantity\":0.0001");
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(list("/api/defects", itemId).get(0).path("quantity").decimalValue())
+            .isEqualByComparingTo("0.0001");
+    }
+
+    @Test
+    void anAcceptedStandardLimitMustRoundTripWithoutChangingItsRecordedValue() throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/inspection-standards", itemId,
+            "\"inspectionType\":\"Precision\",\"standardMin\":1.00004");
+        if (rejectedWithoutSaving(result, "inspection_standard", itemId)) {
+            return;
+        }
+        JsonNode response = data(result);
+        BigDecimal stored = jdbc.queryForObject(
+            "select standard_min from inspection_standard where standard_id = ?", BigDecimal.class,
+            response.path("standardId").asString(""));
+        assertThat(stored).as("accepted standard limit equals its creation response")
+            .isEqualByComparingTo(response.path("standardMin").decimalValue());
+        assertThat(list("/api/inspection-standards", itemId).get(0).path("standardMin").decimalValue())
+            .isEqualByComparingTo(response.path("standardMin").decimalValue());
+    }
+
+    @Test
+    void anAcceptedStandardUpdateMustRoundTripWithoutChangingItsRecordedValue() throws Exception {
+        String itemId = item();
+        MvcResult initial = create("/api/inspection-standards", itemId,
+            "\"inspectionType\":\"Precision\",\"standardMax\":2");
+        assertThat(initial.getResponse().getStatus()).isEqualTo(200);
+        String standardId = data(initial).path("standardId").asString("");
+        MvcResult result = mockMvc.perform(put("/api/inspection-standards/" + standardId)
+            .header("Authorization", "Bearer " + DEMO_OWNER)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"inspectionType\":\"Precision\",\"standardMax\":1.00004}"))
+            .andReturn();
+        assertThat(result.getResponse().getStatus()).isIn(200, 400);
+        BigDecimal stored = jdbc.queryForObject(
+            "select standard_max from inspection_standard where standard_id = ?", BigDecimal.class, standardId);
+        if (result.getResponse().getStatus() == 400) {
+            assertThat(stored).as("rejected update keeps the existing limit").isEqualByComparingTo("2");
+            return;
+        }
+        assertThat(stored).as("accepted standard limit equals its update response")
+            .isEqualByComparingTo(data(result).path("standardMax").decimalValue());
+    }
+
+    private void checkDecision(String measurement, String limitField, String limit) throws Exception {
+        String itemId = item();
+        MvcResult result = create("/api/quality-inspections", itemId,
+            "\"inspectionType\":\"Precision\",\"measuredValue\":" + measurement + ",\"" + limitField + "\":" + limit);
+        if (rejectedWithoutSaving(result, "quality_inspection", itemId)) {
+            return;
+        }
+        JsonNode stored = list("/api/quality-inspections", itemId).get(0);
+        int compared = stored.path("measuredValue").decimalValue().compareTo(stored.path(limitField).decimalValue());
+        boolean within = limitField.equals("standardMin") ? compared >= 0 : compared <= 0;
+        assertThat(stored.path("resultStatus").asString(""))
+            .as("persisted decision agrees with the persisted inclusive limit")
+            .isEqualTo(within ? "pass" : "fail");
+    }
+
+    private boolean rejectedWithoutSaving(MvcResult result, String table, String itemId) {
+        int status = result.getResponse().getStatus();
+        assertThat(status).as("precision is either accepted or explicitly rejected").isIn(200, 400);
+        if (status != 400) {
+            return false;
+        }
+        String sql = switch (table) {
+            case "quality_inspection" -> "select count(*) from quality_inspection where item_id = ?";
+            case "inspection_standard" -> "select count(*) from inspection_standard where item_id = ?";
+            case "defect_log" -> "select count(*) from defect_log where item_id = ?";
+            default -> throw new IllegalArgumentException("Unknown fixture table");
+        };
+        assertThat(jdbc.queryForObject(sql, Integer.class, itemId)).isZero();
+        return true;
+    }
+
+    private JsonNode data(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+    }
+
+    private JsonNode list(String endpoint, String itemId) throws Exception {
+        MvcResult result = mockMvc.perform(get(endpoint).param("projectId", DEMO_PROJECT).param("itemId", itemId)
+            .header("Authorization", "Bearer " + DEMO_OWNER)).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode rows = data(result);
+        assertThat(rows.size()).isEqualTo(1);
+        return rows;
+    }
+
+    private MvcResult create(String endpoint, String itemId, String fields) throws Exception {
+        return mockMvc.perform(post(endpoint)
+            .header("Authorization", "Bearer " + DEMO_OWNER)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"projectId\":\"" + DEMO_PROJECT + "\",\"itemId\":\"" + itemId + "\"," + fields + "}"))
+            .andReturn();
+    }
+
+    private String item() {
+        return newItem();
+    }
+}

@@ -1,0 +1,125 @@
+package org.myweb.flowmat.mes.quality.application;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.OffsetDateTime;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import org.myweb.flowmat.mes.identity.ProjectAccess;
+import org.myweb.flowmat.mes.quality.api.dto.response.QualitySummaryResponse;
+import org.myweb.flowmat.mes.quality.api.dto.response.QualitySummaryResponse.CheckCount;
+import org.myweb.flowmat.mes.quality.api.dto.response.QualitySummaryResponse.DefectTypeCount;
+import org.myweb.flowmat.mes.quality.api.dto.response.QualitySummaryResponse.ItemQuality;
+import org.myweb.flowmat.mes.quality.domain.entity.DefectLog;
+import org.myweb.flowmat.mes.quality.domain.entity.QualityInspection;
+import org.myweb.flowmat.mes.quality.repository.DefectLogRepository;
+import org.myweb.flowmat.mes.quality.repository.QualityInspectionRepository;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Counts over the project's inspections and defects (docs/domain/quality-inspection.md "요약"). Read only. Inspections
+ * are placed in the window by when they were made, defects by when they were logged; {@code from} is inclusive and
+ * {@code to} exclusive. Defect types and check names are grouped ignoring case, keeping the most recent spelling.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class QualitySummaryService {
+
+    private final QualityInspectionRepository inspectionRepository;
+    private final DefectLogRepository defectLogRepository;
+    private final ProjectAccess projectAccessService;
+    private final QualityItems items;
+
+    public QualitySummaryResponse summary(String projectId, OffsetDateTime from, OffsetDateTime to) {
+        projectAccessService.requireRead(projectId);
+        List<QualityInspection> inspections = inspectionRepository.findAll(QualityPeriod.within(projectId, "inspectedAt", from, to),
+            Sort.by(Sort.Direction.DESC, "inspectedAt"));
+        List<DefectLog> defects = defectLogRepository.findAll(QualityPeriod.within(projectId, "loggedAt", from, to), Sort.by(Sort.Direction.DESC, "loggedAt"));
+
+        long failed = inspections.stream().filter(inspection -> QualityInspection.FAIL.equals(inspection.getResultStatus())).count();
+        long passed = inspections.stream().filter(inspection -> QualityInspection.PASS.equals(inspection.getResultStatus())).count();
+        BigDecimal passRate = inspections.isEmpty() ? null
+            : BigDecimal.valueOf(passed).divide(BigDecimal.valueOf(inspections.size()), 4, RoundingMode.HALF_UP);
+
+        Map<String, CheckCount> checks = new LinkedHashMap<>();
+        for (QualityInspection inspection : inspections) {
+            String key = key(inspection.getInspectionType());
+            CheckCount before = checks.getOrDefault(key, new CheckCount(inspection.getInspectionType().trim(), 0, 0));
+            checks.put(key, new CheckCount(before.inspectionType(), before.inspections() + 1,
+                before.failed() + (QualityInspection.FAIL.equals(inspection.getResultStatus()) ? 1 : 0)));
+        }
+        Map<String, DefectTypeCount> types = new LinkedHashMap<>();
+        for (DefectLog defect : defects) {
+            String key = key(defect.getDefectType());
+            DefectTypeCount before = types.getOrDefault(key, new DefectTypeCount(defect.getDefectType().trim(), 0, 0));
+            types.put(key, new DefectTypeCount(before.defectType(), before.count() + 1, before.open() + (defect.isResolved() ? 0 : 1)));
+        }
+        long open = defects.stream().filter(defect -> !defect.isResolved()).count();
+
+        return new QualitySummaryResponse(
+            inspections.size(),
+            passed,
+            failed,
+            passRate,
+            open,
+            defects.size() - open,
+            types.values().stream()
+                .sorted(Comparator.comparingLong(DefectTypeCount::count).reversed().thenComparing(DefectTypeCount::defectType))
+                .toList(),
+            checks.values().stream()
+                .filter(check -> check.failed() > 0)
+                .sorted(Comparator.comparingLong(CheckCount::failed).reversed().thenComparing(CheckCount::inspectionType))
+                .toList(),
+            byItem(inspections, defects)
+        );
+    }
+
+    /** Per item, only items with a failed inspection or a defect; records without an item are left out. */
+    private List<ItemQuality> byItem(List<QualityInspection> inspections, List<DefectLog> defects) {
+        Map<String, long[]> counts = new LinkedHashMap<>();
+        Map<String, BigDecimal> quantities = new LinkedHashMap<>();
+        for (QualityInspection inspection : inspections) {
+            if (inspection.getItemId() != null) {
+                long[] c = counts.computeIfAbsent(inspection.getItemId(), id -> new long[4]);
+                c[0]++;
+                c[1] += QualityInspection.FAIL.equals(inspection.getResultStatus()) ? 1 : 0;
+            }
+        }
+        for (DefectLog defect : defects) {
+            if (defect.getItemId() != null) {
+                long[] c = counts.computeIfAbsent(defect.getItemId(), id -> new long[4]);
+                c[2]++;
+                c[3] += defect.isResolved() ? 0 : 1;
+                quantities.merge(defect.getItemId(), defect.getQuantity() == null ? BigDecimal.ZERO : defect.getQuantity(), BigDecimal::add);
+            }
+        }
+        counts.values().removeIf(c -> c[1] == 0 && c[2] == 0);
+        if (counts.isEmpty()) {
+            return List.of();
+        }
+        Map<String, ItemView> views = items.findItems(counts.keySet());
+        return counts.entrySet().stream()
+            .map(entry -> {
+                ItemView item = views.get(entry.getKey());
+                long[] c = entry.getValue();
+                return new ItemQuality(entry.getKey(), item == null ? null : item.itemCode(), item == null ? null : item.itemName(),
+                    item == null ? null : item.unitCode(), c[0], c[1], c[2], c[3],
+                    quantities.getOrDefault(entry.getKey(), BigDecimal.ZERO));
+            })
+            .sorted(Comparator.comparingLong(ItemQuality::defects).reversed()
+                .thenComparing(Comparator.comparingLong(ItemQuality::failed).reversed())
+                .thenComparing(ItemQuality::itemCode, Comparator.nullsLast(Comparator.naturalOrder())))
+            .toList();
+    }
+
+    private static String key(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+}
