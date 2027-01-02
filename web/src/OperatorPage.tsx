@@ -25,6 +25,8 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const [asking, setAsking] = useState<'pause' | 'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const stops = useStops(projectId)
+  const readChecks = useCallback(() => api.machineChecks(projectId), [projectId])
+  const unchecked = (usePolled(readChecks, 60).data?.machines ?? []).filter((one) => one.state === 'waiting').map((one) => one.equipmentName)
   const { name } = useNames(projectId)
   const [reporting, setReporting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -96,13 +98,14 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
       label: `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} 확인 ${one.checkName} ${found}`,
     })
   }
-  const unchecked = task?.step.checks.filter((one) => one.required && one.passed === null).length ?? 0
+  const missing = task?.step.checks.filter((one) => one.required && one.passed === null).length ?? 0
   // The next press of this step waits for the one before it: a finish must not overtake a start.
   const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)
 
   return (
     <div className={task ? 'operator has-task' : 'operator'}>
       <h1>오늘의 작업</h1>
+      {unchecked.length > 0 && !task && <p className="across unsent">오늘 점검하지 않은 설비: {unchecked.join(', ')} <a href="#/checks">점검하기</a></p>}
       {(unsent || refusal) && <div className="across stack">{unsent}{refusal && <p role="alert" className="error">{refusal}</p>}</div>}
       <section className="task-list" aria-label="오늘의 작업">
         <div className="chips" role="group" aria-label="작업장">
@@ -144,12 +147,12 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
               {(task.step.status === 'running' || task.step.status === 'paused') && (
                 <>
                   <button className="huge" disabled={held} onClick={() => setAsking('report')}>수량 적기</button>
-                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={held || unchecked > 0} onClick={() => setAsking('finish')}>완료</button>
+                  <button className={task.step.status === 'running' ? 'primary huge' : 'huge'} disabled={held || missing > 0} onClick={() => setAsking('finish')}>완료</button>
                 </>
               )}
               {task.step.status === 'done' && <p>끝난 작업입니다. 잘못 끝냈으면 반장이 현황 화면에서 다시 엽니다.</p>}
             </div>
-          {unchecked > 0 && task.step.status !== 'ready' && <p>꼭 확인할 것이 {unchecked}개 남아 완료할 수 없습니다.</p>}
+          {missing > 0 && task.step.status !== 'ready' && <p>꼭 확인할 것이 {missing}개 남아 완료할 수 없습니다.</p>}
           {task.step.checks.length > 0 && <Checks key={task.step.jobStepId} checks={task.step.checks} open={task.step.status !== 'done'} held={held} onResult={check} />}
           <div className="row"><button onClick={() => { setNotice(null); setReporting(true) }}>문제 알리기</button></div>
           {notice && <p role="status" className="notice">{notice}</p>}

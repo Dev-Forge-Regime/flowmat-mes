@@ -740,6 +740,24 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
             return new WorkingHours(slots(shifts.worked()), slots(never ? List.of(new Span(start, end)) : shifts.open()));
         }
 
+        /**
+         * Whether a shift begins on the day, holidays and the day's own shifts considered; a night shift's morning is not a day of its own.
+         * Nothing when the equipment has no calendar on it.
+         */
+        public Optional<Boolean> beginsOn(Equipment equipment, LocalDate day) {
+            Version version = versionOn(versions.getOrDefault(equipment.getEquipmentId(), List.of()), day);
+            if (version == null || version.rows().isEmpty()) {
+                return Optional.empty();
+            }
+            Optional<EquipmentDayOverride> own = days.getOrDefault(equipment.getEquipmentId(), List.of()).stream()
+                .filter(one -> one.getOverrideDate().equals(day)).findFirst();
+            if (own.isPresent()) {
+                return Optional.of(!dayShifts(own.get().getShifts()).isEmpty());
+            }
+            return Optional.of(version.rows().stream().anyMatch(row -> workDays(row).contains(day.getDayOfWeek().getValue()))
+                && projectCalendar.holidays(equipment.getProjectId(), day, day).isEmpty());
+        }
+
         private static List<EquipmentSlot> slots(List<Span> some) {
             return merge(some).stream().map(one -> new EquipmentSlot(one.start().atOffset(ZoneOffset.UTC), one.end().atOffset(ZoneOffset.UTC))).toList();
         }
