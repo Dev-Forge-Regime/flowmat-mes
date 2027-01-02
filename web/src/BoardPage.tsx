@@ -3,6 +3,7 @@ import { api, type Job, type JobStep, type Press, type Reason, type Routing } fr
 import { resultOf } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
+import { RaiseNcr, type Problem } from './RaiseNcr'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
 
 /** The foreman's screen: what runs, what is paused, what is late, and new jobs. */
@@ -13,6 +14,9 @@ export function BoardPage({ projectId }: { projectId: string }) {
   const [adding, setAdding] = useState(false)
   const [cancelling, setCancelling] = useState<Job | null>(null)
   const [fixing, setFixing] = useState<{ job: Job; step: JobStep } | null>(null)
+
+  const [raising, setRaising] = useState<Problem | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const steps = (jobs ?? []).filter((job) => job.status === 'open').flatMap((job) => job.steps)
   const counts: [string, number][] = [
@@ -29,6 +33,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
         <h1>진행 현황</h1>
         <button className="primary" onClick={() => setAdding(true)}>작업 만들기</button>
       </div>
+      {notice && <p role="status" className="notice">{notice}</p>}
       <dl className="figures">{counts.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
       <label className="check"><input type="checkbox" checked={week} onChange={(event) => setWeek(event.target.checked)} /> 앞으로 7일 것도 보기</label>
       {error && <p role="alert" className="error">{error}{jobs && ' 마지막으로 읽은 내용입니다.'}</p>}
@@ -66,7 +71,9 @@ export function BoardPage({ projectId }: { projectId: string }) {
             {job.steps.some((step) => step.checks.some((one) => one.passed === false)) && (
               <ul className="failed" aria-label={`${job.jobNo}번 이상`}>
                 {job.steps.flatMap((step) => step.checks.filter((one) => one.passed === false).map((one) => (
-                  <li key={`${step.jobStepId}${one.checkId}`}><span className="badge late">이상</span> {step.stepName} · {one.checkName}{resultOf(one)} · {one.checkedBy}</li>
+                  <li key={`${step.jobStepId}${one.checkId}`}><span className="badge late">이상</span> {step.stepName} · {one.checkName}{resultOf(one)} · {one.checkedBy}{' '}
+                    <button aria-label={`${step.stepName} ${one.checkName} 부적합 올리기`} onClick={() => { setNotice(null); setRaising({ title: `${step.stepName} ${one.checkName}${resultOf(one)}`.slice(0, 200), itemId: job.itemId, jobId: job.jobId, defectLogIds: [] }) }}>부적합 올리기</button>
+                  </li>
                 )))}
               </ul>
             )}
@@ -75,6 +82,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
       </ul>
       {adding && <NewJob projectId={projectId} onClose={closed} />}
       {cancelling && <CancelJob job={cancelling} onClose={closed} />}
+      {raising && <RaiseNcr projectId={projectId} problem={raising} onClose={() => setRaising(null)} onDone={(ncrNo) => setNotice(`${ncrNo}로 올렸습니다. 품질 화면에서 이어서 처리합니다.`)} />}
       {fixing && <FixStep {...fixing} projectId={projectId} onClose={closed} />}
     </div>
   )

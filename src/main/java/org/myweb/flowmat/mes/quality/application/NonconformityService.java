@@ -101,7 +101,7 @@ public class NonconformityService {
         String requestId = requests.take(projectId, request.requestId());
         Nonconformity earlier = requestId == null ? null : nonconformityRepository.findByProjectIdAndRequestId(projectId, requestId).orElse(null);
         if (earlier != null) {
-            QualityRequests.requireSame(actor.equals(earlier.getRaisedBy()));
+            QualityRequests.requireSame(actor.equals(earlier.getRaisedBy()) && requests.hash(request).equals(earlier.getRequestHash()));
             return responses(List.of(earlier)).getFirst();
         }
         List<DefectLog> defects = linkable(projectId, request.defectLogIds());
@@ -121,6 +121,7 @@ public class NonconformityService {
         ncr.setNonconformityId(idGenerator.generate());
         ncr.setProjectId(projectId);
         ncr.setRequestId(requestId);
+        ncr.setRequestHash(requestId == null ? null : requests.hash(request));
         ncr.setNcrNo(String.format(Locale.ROOT, "NCR-%04d", nonconformityRepository.countByProjectId(projectId) + 1));
         ncr.setTitle(required(request.title(), "title"));
         ncr.setDescription(trimToNull(request.description()));

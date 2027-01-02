@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { api, type Attendance, type AttendanceLine, type ClockIn, type Worker } from './api'
 import { useClockIn } from './clockin'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
+import { useNames } from './names'
 import { DAYS, ShiftEditor, when } from './ShiftEditor'
 import { duration, number } from './work'
 
@@ -10,7 +11,7 @@ import { duration, number } from './work'
 export function PeoplePage({ projectId, userId }: { projectId: string; userId: string }) {
   const read = useCallback(() => api.workers(projectId), [projectId])
   const { data, error, reload, change } = usePolled(read, 60)
-  const name = useNames(projectId)
+  const { name } = useNames(projectId)
   const [chosen, setChosen] = useState<string | null>(null)
 
   if (!data) return error ? <p role="alert" className="error">{error}</p> : <p className="empty">근무를 읽는 중…</p>
@@ -42,20 +43,6 @@ export function PeoplePage({ projectId, userId }: { projectId: string; userId: s
       </ul>
     </div>
   )
-}
-
-/** What to call someone: the name FlowMat gives, with the id when two share it, and the id alone without a name. */
-function useNames(projectId: string) {
-  const read = useCallback(() => api.members(projectId), [projectId])
-  const { data } = usePolled(read, 300)
-  return useMemo(() => {
-    const names = new Map((data ?? []).map((one) => [one.userId, one.userName]))
-    return (userId: string) => {
-      const name = names.get(userId)
-      if (!name) return userId
-      return [...names.values()].filter((other) => other === name).length > 1 ? `${name}(${userId})` : name
-    }
-  }, [data])
 }
 
 /** The week in words, such as "월화수목금 09:00–18:00". */

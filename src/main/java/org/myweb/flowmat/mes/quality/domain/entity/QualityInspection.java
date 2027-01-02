@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.JdbcTypeCode;
 
 /**
  * One recorded inspection of a LOT, a job or an item (docs/domain/quality-inspection.md). Never edited: a wrong entry is
@@ -27,6 +29,9 @@ public class QualityInspection {
     private String projectId;
     /** The same when the request is sent again; null when none was given. */
     private String requestId;
+    /** Of all the request held, to tell it from another one with the same id. */
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private String requestHash;
     private String jobId;
     private String itemId;
     private String lotId;

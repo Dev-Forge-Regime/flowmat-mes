@@ -3,6 +3,7 @@ import { api, type CheckResult, type Job, type Press, type Reason, type StepChec
 import { Checks } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
+import { RaiseNcr } from './RaiseNcr'
 import { decided, useUnsent, type Unsent } from './unsent'
 import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
 
@@ -21,6 +22,8 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const [chosen, setChosen] = useState<string | null>(null)
   const [asking, setAsking] = useState<'pause' | 'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [reporting, setReporting] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const { waiting, send: sendKept } = useUnsent(projectId)
   // On a shared terminal the next person may find a press of the one before.
@@ -109,7 +112,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
           {tasks.map((one) => (
             <li key={one.step.jobStepId}>
               <button className={`task ${one.step.status}`} aria-current={one.step.jobStepId === chosen ? 'true' : undefined}
-                onClick={() => { setChosen(one.step.jobStepId); setRefusal(null) }}>
+                onClick={() => { setChosen(one.step.jobStepId); setRefusal(null); setNotice(null) }}>
                 <span className={`badge ${one.step.status}`}>{STATUS_LABEL[one.step.status]}</span>
                 {one.job.late && <span className="badge late">늦음</span>}
                 <strong>{one.step.stepName}</strong>
@@ -140,6 +143,12 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
             </div>
           {unchecked > 0 && task.step.status !== 'ready' && <p>꼭 확인할 것이 {unchecked}개 남아 완료할 수 없습니다.</p>}
           {task.step.checks.length > 0 && <Checks key={task.step.jobStepId} checks={task.step.checks} open={task.step.status !== 'done'} held={held} onResult={check} />}
+          <div className="row"><button onClick={() => { setNotice(null); setReporting(true) }}>문제 알리기</button></div>
+          {notice && <p role="status" className="notice">{notice}</p>}
+          {reporting && (
+            <RaiseNcr projectId={projectId} problem={{ title: '', description: `${task.job.jobNo}번 작업 · ${task.step.stepName}`, itemId: task.job.itemId, jobId: task.job.jobId, defectLogIds: [] }}
+              onClose={() => setReporting(false)} onDone={(ncrNo) => setNotice(`${ncrNo}로 알렸습니다. 반장이 품질 화면에서 이어서 처리합니다.`)} />
+          )}
           {asking === 'pause' && (
             <Dialog title="왜 멈추나요?" onClose={() => setAsking(null)}>
               <div className="stack">

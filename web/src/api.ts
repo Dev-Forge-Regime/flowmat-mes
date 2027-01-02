@@ -127,6 +127,57 @@ export type Attendance = { from: string; to: string; today: string; open: Attend
 
 export type ClockIn = { requestId: string; clockIn: string; clockOut: string | null; note: string | null }
 
+export type Severity = 'minor' | 'major' | 'critical'
+
+export type LotHold = { holdId: string; lotId: string; lotNo: string | null; status: 'waiting' | 'held' | 'refused'; message: string | null; requestedBy: string; requestedAt: string }
+
+/** FlowMat's LOT, read from FlowMat itself. */
+export type Lot = { lotId: string; itemId: string; lotNo: string; lotStatus: string }
+
+export type Standard = {
+  standardId: string; itemId: string; itemCode: string | null; itemName: string | null; inspectionType: string; stage: 'receipt' | 'production' | 'any'
+  standardMin: number | null; standardMax: number | null; unit: string | null; required: boolean; active: boolean; note: string | null
+}
+
+export type StandardContent = Pick<Standard, 'inspectionType' | 'stage' | 'standardMin' | 'standardMax' | 'unit' | 'required' | 'active' | 'note'>
+
+export type Inspection = {
+  inspectionId: string; jobNo: number | null; itemCode: string | null; itemName: string | null; lotNo: string | null; inspectionType: string
+  resultStatus: 'pass' | 'fail'; measuredValue: number | null; standardMin: number | null; standardMax: number | null; unit: string | null; note: string | null
+  inspectedBy: string; inspectedAt: string; hold: LotHold | null
+}
+
+export type NewInspection = {
+  requestId: string; projectId: string; jobId: string | null; lotId: string | null; itemId: string | null; inspectionType: string
+  result: 'pass' | 'fail' | null; measuredValue: number | null; note: string | null; quarantineLot: boolean; standardId: string | null
+}
+
+export type Defect = {
+  defectLogId: string; jobNo: number | null; itemCode: string | null; itemName: string | null; lotNo: string | null; defectType: string; quantity: number
+  unit: string | null; severity: Severity; reason: string | null; resolved: boolean; actionTaken: string | null; loggedBy: string; loggedAt: string
+}
+
+export type NewDefect = {
+  requestId: string; projectId: string; jobId: string | null; lotId: string | null; itemId: string | null; defectType: string; quantity: number
+  severity: Severity; reason: string | null
+}
+
+export type Disposition = 'pending' | 'use_as_is' | 'rework' | 'scrap' | 'return_to_supplier'
+
+export type ActionType = 'correction' | 'corrective' | 'preventive'
+
+export type Ncr = {
+  nonconformityId: string; ncrNo: string; title: string; description: string | null; severity: Severity; status: 'open' | 'closed' | 'cancelled'
+  itemCode: string | null; lotNo: string | null; jobNo: number | null; rootCause: string | null; disposition: Disposition; raisedBy: string; raisedAt: string
+  closedBy: string | null; closureNote: string | null; verificationResult: 'effective' | 'not_effective' | null; verificationNote: string | null
+  verificationDueDate: string | null; verificationOverdue: boolean
+  defects: { defectLogId: string; defectType: string; quantity: number; lotNo: string | null; resolved: boolean }[]
+  actions: { correctiveActionId: string; actionNo: number; actionType: ActionType; description: string; ownerId: string | null; dueDate: string | null; status: 'open' | 'done' | 'cancelled'; resultNote: string | null; overdue: boolean }[]
+  openActions: number; overdueActions: number
+}
+
+export type NewNcr = { requestId: string; projectId: string; title: string; description: string | null; severity: Severity | null; itemId: string | null; jobId: string | null; defectLogIds: string[] }
+
 export type ReasonKind = 'pause' | 'defect'
 
 export type Reason = { reasonId: string; kind: ReasonKind; name: string; active: boolean }
@@ -249,6 +300,34 @@ export const api = {
     call<Attendance>('POST', `${worker(projectId, userId)}/attendance/${attendanceId}/clock-out`, {}),
   cancelAttendance: (projectId: string, userId: string, attendanceId: string, reason: string) =>
     call<Attendance>('POST', `${worker(projectId, userId)}/attendance/${attendanceId}/cancel`, { reason }),
+
+  lots: (projectId: string, itemId: string) => call<Lot[]>('GET', `/api/lots?${query({ projectId, itemId })}`),
+  lotHolds: (projectId: string) => call<LotHold[]>('GET', `/mes-api/lot-holds?${query({ projectId })}`),
+  sendHold: (holdId: string) => call<LotHold>('POST', `/mes-api/lot-holds/${holdId}/send`),
+
+  standards: (projectId: string) => call<Standard[]>('GET', `/mes-api/inspection-standards?${query({ projectId })}`),
+  addStandard: (body: StandardContent & { projectId: string; itemId: string }) => call<Standard>('POST', '/mes-api/inspection-standards', body),
+  changeStandard: (standardId: string, body: StandardContent) => call<Standard>('PUT', `/mes-api/inspection-standards/${standardId}`, body),
+  removeStandard: (standardId: string) => call<null>('DELETE', `/mes-api/inspection-standards/${standardId}`),
+
+  inspections: (projectId: string) => call<{ items: Inspection[]; nextCursor: string | null }>('GET', `/mes-api/quality-inspections/search?${query({ projectId, limit: '50' })}`),
+  inspect: (body: NewInspection) => call<Inspection>('POST', '/mes-api/quality-inspections', body),
+  openDefects: (projectId: string) => call<Defect[]>('GET', `/mes-api/defects?${query({ projectId, openOnly: 'true' })}`),
+  addDefect: (body: NewDefect) => call<Defect>('POST', '/mes-api/defects', body),
+  resolveDefect: (defectLogId: string, actionTaken: string) => call<Defect>('POST', `/mes-api/defects/${defectLogId}/resolve`, { actionTaken }),
+  defectLinks: (projectId: string) => call<{ defectLogId: string; ncrNo: string }[]>('GET', `/mes-api/nonconformities/defect-links?${query({ projectId })}`),
+
+  ncrs: (projectId: string, status: Ncr['status'], q: string) =>
+    call<{ items: Ncr[]; nextCursor: string | null }>('GET', `/mes-api/nonconformities/search?${query({ projectId, status, limit: '50', ...(q ? { q } : {}) })}`),
+  raiseNcr: (body: NewNcr) => call<Ncr>('POST', '/mes-api/nonconformities', body),
+  changeNcr: (id: string, body: { rootCause: string; disposition: Disposition; severity: Severity }) => call<Ncr>('PUT', `/mes-api/nonconformities/${id}`, body),
+  addAction: (id: string, body: { actionType: ActionType; description: string; ownerId: string | null; dueDate: string | null }) =>
+    call<Ncr>('POST', `/mes-api/nonconformities/${id}/actions`, body),
+  finishAction: (id: string, actionId: string, how: 'complete' | 'cancel', note: string) =>
+    call<Ncr>('POST', `/mes-api/nonconformities/${id}/actions/${actionId}/${how}`, { note }),
+  closeNcr: (id: string, note: string | null, verificationDueDate: string | null) => call<Ncr>('POST', `/mes-api/nonconformities/${id}/close`, { note, verificationDueDate }),
+  verifyNcr: (id: string, result: 'effective' | 'not_effective', note: string | null) => call<Ncr>('POST', `/mes-api/nonconformities/${id}/verify`, { result, note }),
+  cancelNcr: (id: string, note: string) => call<Ncr>('POST', `/mes-api/nonconformities/${id}/cancel`, { note }),
 
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),

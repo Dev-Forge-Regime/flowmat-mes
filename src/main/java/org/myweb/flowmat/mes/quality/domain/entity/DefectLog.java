@@ -26,6 +26,9 @@ public class DefectLog {
     private String projectId;
     /** The same when the request is sent again; null when none was given. */
     private String requestId;
+    /** Of all the request held, to tell it from another one with the same id. */
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private String requestHash;
     private String jobId;
     private String itemId;
     private String lotId;
