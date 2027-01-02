@@ -657,8 +657,9 @@ public class WorkerCalendarService implements WorkerCalendarQuery {
     }
 
     /** Each project date's calendar knowledge and time, with all calendar inputs read once (decision 16). */
+    @Override
     @Transactional(readOnly = true)
-    Map<LocalDate, WorkerTime> workingDays(String projectId, String userId, LocalDate first, LocalDate last) {
+    public Map<LocalDate, WorkerTime> workingDays(String projectId, String userId, LocalDate first, LocalDate last) {
         Map<LocalDate, WorkerTime> result = new HashMap<>();
         if (last.isBefore(first)) {
             return result;
