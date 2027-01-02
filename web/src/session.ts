@@ -55,6 +55,15 @@ async function withCsrf(path: string) {
   return send('POST', `/api/auth/${path}`, undefined, { 'X-XSRF-TOKEN': csrf })
 }
 
+/**
+ * FlowMat's own screens look for the sign-in cookie, which no script can see, only when this mark is there. Without it, someone signed in
+ * here would be asked again at FlowMat's.
+ */
+function markSignedIn(yes: boolean) {
+  if (yes) localStorage.setItem('flowmat_refresh_cookie', '1')
+  else localStorage.removeItem('flowmat_refresh_cookie')
+}
+
 /** FlowMat's sign-in. The access token is kept in memory only; after a reload the refresh cookie brings a new one. */
 function flowMatSession(): SessionSource {
   let token: string | null = null
@@ -65,10 +74,12 @@ function flowMatSession(): SessionSource {
       renewing ??= inTurn(async () => {
         try {
           token = ((await withCsrf('refresh')) as { accessToken: string }).accessToken
+          markSignedIn(true)
           return true
         } catch (error) {
           if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error
           token = null
+          if (error.status === 401) markSignedIn(false)
           return false
         }
       }).finally(() => {
@@ -79,10 +90,12 @@ function flowMatSession(): SessionSource {
     async signIn(userIdOrEmail, password) {
       const tokens = (await inTurn(() => send('POST', '/api/auth/login', { userIdOrEmail, password }))) as { accessToken: string }
       token = tokens.accessToken
+      markSignedIn(true)
     },
     async signOut() {
       await inTurn(() => withCsrf('logout'))
       token = null
+      markSignedIn(false)
     },
   }
 }
