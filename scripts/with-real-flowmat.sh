@@ -18,7 +18,7 @@ containers=()
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill -CONT "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
-  for id in "${containers[@]}"; do docker rm -f "$id" >/dev/null || true; done
+  for id in "${containers[@]}"; do docker rm -fv "$id" >/dev/null || true; done
   echo "logs: $logs"
 }
 trap cleanup EXIT
