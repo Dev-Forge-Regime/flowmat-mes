@@ -5,7 +5,7 @@ Date: 2027-01-02. It follows the [first benchmark](benchmark.md), whose items 1â
 | # | State |
 |---|---|
 | 1 Daily machine check | [Done](machine-check.md) |
-| 2 Order of work for each machine | Next |
+| 2 Order of work for each machine | [Done](machine-order.md) |
 | 3, 4, 5 | Waiting |
 
 The test is the same: does a foreman or an operator of a small Korean factory use it every day?
@@ -19,7 +19,7 @@ The test is the same: does a foreman or an operator of a small Korean factory us
 | Need | In the excerpts | Here today |
 |---|---|---|
 | Daily check of a machine | MaintainX: a failed check can raise a work order or an alert ([inspections](https://www.getmaintainx.com/inspections), a vendor's claim) | Checks belonged to a job's step; a machine had none |
-| Order of work | Odoo: work orders planned by work center ([18.0](https://www.odoo.com/documentation/18.0/applications/inventory_and_mrp/manufacturing/advanced_configuration/using_work_centers.html)). Plex: finite scheduling ([MES](https://plex.rockwellautomation.com/en-us/products/manufacturing-execution-system.html)) | Jobs come by day and number; the foreman cannot change that |
+| Order of work | Odoo: work orders planned by work center ([18.0](https://www.odoo.com/documentation/18.0/applications/inventory_and_mrp/manufacturing/advanced_configuration/using_work_centers.html)). Plex: finite scheduling ([MES](https://plex.rockwellautomation.com/en-us/products/manufacturing-execution-system.html)) | Jobs come by day and number; the foreman could not change that |
 | Calling for help | Tulip: a call from the station, given to someone and closed; some calls stop the station and some do not ([terminal](https://support.tulip.co/docs/andon-terminal), [management](https://support.tulip.co/docs/andon-management)) | A stop says why a machine stands, but asks nobody to come |
 | Drawing at the step | Odoo: instructions open at the step, with an attached worksheet ([checks](https://www.odoo.com/documentation/19.0/applications/inventory_and_mrp/quality/quality_check_types/instructions_check.html), [control points](https://www.odoo.com/documentation/20.0/applications/inventory_and_mrp/quality/quality_management/quality_control_points.html)) | One line of text on a step |
 | Shift handover | Not found in any excerpt; proposed from what the floor already records | Nothing in one place |

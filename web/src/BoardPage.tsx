@@ -4,6 +4,7 @@ import { resultOf } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled } from './hooks'
 import { WrongChecks } from './MachineCheckPage'
+import { MachineOrders } from './MachineOrders'
 import { RaiseNcr, type Problem } from './RaiseNcr'
 import { duration, number, parseQuantity, STATUS_LABEL, today } from './work'
 
@@ -85,6 +86,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
           </li>
         ))}
       </ul>
+      <MachineOrders projectId={projectId} jobs={jobs} />
       {adding && <NewJob projectId={projectId} onClose={closed} />}
       {cancelling && <CancelJob job={cancelling} onClose={closed} />}
       {raising && <RaiseNcr projectId={projectId} problem={raising} onClose={() => setRaising(null)} onDone={(ncrNo) => setNotice(`${ncrNo}로 올렸습니다. 품질 화면에서 이어서 처리합니다.`)} />}
