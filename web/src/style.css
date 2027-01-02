@@ -49,7 +49,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .page { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 
 .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .85rem; font-weight: 600; border: 1px solid currentcolor; vertical-align: middle; }
-.badge.running, .badge.approved { color: var(--accent); background: var(--soft); }
+.badge.running, .badge.approved, .badge.next { color: var(--accent); background: var(--soft); }
 .badge.paused, .badge.draft { color: var(--warn); background: var(--warn-soft); }
 .badge.done { color: var(--ok); background: var(--ok-soft); }
 .badge.ready, .badge.retired { color: var(--muted); }

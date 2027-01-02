@@ -852,6 +852,60 @@ test('a month of twenty questions prints on one page, also with a remark on ever
   expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1)
 })
 
+for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true]] as const) {
+  test(`a foreman puts the work of a machine in order on a ${name}, and the operator sees what is next`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page)
+    if (dark) await page.getByRole('button', { name: '어둡게' }).click()
+    const press = `절곡기 ${Date.now()}`
+    await page.getByRole('link', { name: '설비' }).click()
+    await page.getByRole('button', { name: '설비 더하기' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('설비 이름').fill(press)
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(dialog).toBeHidden()
+    const first = await makeJob(page, ['절단'], press)
+    const second = await makeJob(page, ['절단'], press)
+    const order = page.getByRole('listitem', { name: `${press} 순서` })
+    const lines = order.getByRole('listitem')
+    await expect(lines.nth(0)).toContainText(first)
+    await expect(order).toContainText('아직 정하지 않아')
+
+    // Someone else was first: their order stays, and this one says so.
+    await order.getByRole('button', { name: `${press} 순서 바꾸기` }).click()
+    await dialog.getByRole('button', { name: new RegExp(`${second} 절단 위로`) }).click()
+    await expect(dialog.getByRole('listitem').first()).toContainText(second)
+    await looksRight(page)
+    await page.screenshot({ path: info.outputPath('order.png') })
+    await page.route('**/machine-orders/*', (route) => route.fulfill({ status: 409, json: { success: false, data: null, message: '다른 사람이 먼저 순서를 바꿨습니다. 지금 순서를 보고 다시 정하세요.' } }), { times: 1 })
+    await dialog.getByRole('button', { name: '이 순서로 저장' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('먼저 순서를 바꿨습니다')
+    // And an answer that is lost is asked for again without another change.
+    await page.route('**/machine-orders/*', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+    await dialog.getByRole('button', { name: '이 순서로 저장' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('닿지 않습니다')
+    await dialog.getByRole('button', { name: '이 순서로 저장' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(lines.nth(0)).toContainText(second)
+    await expect(order).toContainText('김공장')
+    await looksRight(page)
+
+    await page.getByRole('link', { name: '작업', exact: true }).click()
+    const tasks = page.getByRole('region', { name: '오늘의 작업' })
+    await expect(tasks.getByRole('button', { name: new RegExp(second) })).toContainText('다음')
+    await expect(tasks.getByRole('button', { name: new RegExp(first) })).not.toContainText('다음')
+    // Another one may be taken, and the foreman sees it.
+    const task = await openTask(page, first, '절단')
+    await expect(task).toContainText(`${second} 절단입니다. 이 작업을 먼저 해도 됩니다`)
+    await looksRight(page)
+    await task.getByRole('button', { name: '시작' }).click()
+    await expect(task.getByText('하는 중')).toBeVisible()
+    await page.getByRole('link', { name: '현황' }).click()
+    await expect(lines.filter({ hasText: first })).toContainText('앞의 것보다 먼저 하는 중')
+    await looksRight(page)
+  })
+}
+
 test('the foreman sees where the time of a machine went, and what keeps a rate from being known', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page)

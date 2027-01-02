@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import type { Job, JobStep, StepStatus } from './api'
-import { duration, instantIn, limitsOf, parseMeasured, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
+import { duration, instantIn, limitsOf, moved, nextOf, parseMeasured, parseQuantity, placesOf, remaining, tasksOf, typeKey, workCentersOf } from './work'
 
 const step = (stepNo: number, status: StepStatus, workCenter: string | null, goodQuantity = 0): JobStep => ({
   jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentId: null, equipmentName: null, workCondition: null, status,
@@ -68,4 +68,16 @@ it('reads a typed time by the clock of the project, whatever zone the browser is
 
 it('shows time in minutes and hours', () => {
   expect([59, 60, 3661].map(duration)).toEqual(['0분', '1분', '1시간 1분'])
+})
+
+test('the order of a machine puts what waits in its place, and names the next one', () => {
+  const step = (jobStepId: string, status: 'ready' | 'running', ordered = true) =>
+    ({ jobStepId, jobNo: 1, itemName: '', stepName: '', status, workDate: '', targetQuantity: 1, unitCode: '', ordered, skips: false })
+  const order = (equipmentId: string, ...steps: ReturnType<typeof step>[]) => ({ equipmentId, equipmentName: '', version: 1, changedBy: null, changedAt: null, steps })
+  const orders = [order('m', step('c', 'running'), step('b', 'ready'), step('a', 'ready'), step('d', 'ready', false)), order('n', step('e', 'ready', false))]
+  expect([...placesOf(orders)]).toEqual([['c', 1], ['b', 2], ['a', 3]])
+  expect(nextOf(orders).get('m')?.jobStepId).toBe('b')
+  expect(nextOf(orders).has('n')).toBe(false)
+  expect(moved(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b'])
+  expect(moved(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c'])
 })

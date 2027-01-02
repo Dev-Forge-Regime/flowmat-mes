@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, type CheckResult, type Job, type Press, type Reason, type StepCheck } from './api'
+import { api, type CheckResult, type Job, type JobStep, type Press, type Reason, type StepCheck } from './api'
 import { Checks } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
@@ -7,7 +7,7 @@ import { RaiseNcr } from './RaiseNcr'
 import { useNames } from './names'
 import { StopBar, useStops } from './Stops'
 import { decided, useUnsent, type Unsent } from './unsent'
-import { duration, number, parseQuantity, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
+import { duration, nextOf, number, parseQuantity, placesOf, remaining, STATUS_LABEL, tasksOf, typeKey, workCentersOf, type Task } from './work'
 
 const PRESS_LABEL: Record<Press['kind'], string> = { start: '시작', pause: '멈춤', report: '수량', finish: '완료', correct: '고침', reopen: '다시 열기' }
 
@@ -26,6 +26,10 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const [refusal, setRefusal] = useState<string | null>(null)
   const stops = useStops(projectId)
   const readChecks = useCallback(() => api.machineChecks(projectId), [projectId])
+  const readOrders = useCallback(() => api.machineOrders(projectId), [projectId])
+  const orders = usePolled(readOrders, 15).data ?? []
+  const nexts = nextOf(orders)
+  const isNext = (step: JobStep) => step.equipmentId !== null && nexts.get(step.equipmentId)?.jobStepId === step.jobStepId
   const unchecked = (usePolled(readChecks, 60).data?.machines ?? []).filter((one) => one.state === 'waiting').map((one) => one.equipmentName)
   const { name } = useNames(projectId)
   const [reporting, setReporting] = useState(false)
@@ -81,7 +85,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const centers = workCentersOf(jobs)
   // A work center with nothing to do today keeps its place on this terminal.
   const shownCenters = workCenter && !centers.includes(workCenter) ? [...centers, workCenter] : centers
-  const tasks = tasksOf(jobs, workCenter || null)
+  const tasks = tasksOf(jobs, workCenter || null, placesOf(orders))
   const task = tasksOf(jobs, null).find((one) => one.step.jobStepId === chosen) ?? null
   const press = (kind: Press['kind'], goodQuantity?: number, defectQuantity?: number, reason?: Reason | null) => {
     if (!task) return
@@ -98,6 +102,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
       label: `${task.job.jobNo}번 ${task.job.itemName} · ${task.step.stepName} 확인 ${one.checkName} ${found}`,
     })
   }
+  const before = task?.step.status === 'ready' && task.step.equipmentId && !isNext(task.step) ? nexts.get(task.step.equipmentId) : undefined
   const missing = task?.step.checks.filter((one) => one.required && one.passed === null).length ?? 0
   // The next press of this step waits for the one before it: a finish must not overtake a start.
   const held = busy || waiting.some((one) => one.stepId === task?.step.jobStepId)
@@ -121,6 +126,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
               <button className={`task ${one.step.status}`} aria-current={one.step.jobStepId === chosen ? 'true' : undefined}
                 onClick={() => { setChosen(one.step.jobStepId); setRefusal(null); setNotice(null) }}>
                 <span className={`badge ${one.step.status}`}>{STATUS_LABEL[one.step.status]}</span>
+                {isNext(one.step) && <span className="badge next">다음</span>}
                 {one.job.late && <span className="badge late">늦음</span>}
                 <strong>{one.step.stepName}</strong>
                 <span>{one.job.itemName}</span>
@@ -139,6 +145,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
             <StopBar key={task.step.equipmentId} equipmentId={task.step.equipmentId} equipmentName={task.step.equipmentName} open={stops.openOf(task.step.equipmentId)}
               reasons={stops.reasons} name={name} onChanged={() => void stops.reload()} />
           )}
+            {before && <p>반장이 정한 다음 작업은 {before.jobNo}번 {before.itemName} {before.stepName}입니다. 이 작업을 먼저 해도 됩니다.</p>}
             <div className="actions">
               {(task.step.status === 'ready' || task.step.status === 'paused') && (
                 <button className="primary huge" disabled={held} onClick={() => press('start')}>{task.step.status === 'ready' ? '시작' : '다시 시작'}</button>
