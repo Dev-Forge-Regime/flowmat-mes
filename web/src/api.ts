@@ -273,6 +273,26 @@ export type HelpCalls = {
   readAt: string; today: string; open: HelpCall[]; week: { kind: HelpKind; place: string; calls: number; answered: number; averageMinutes: number | null }[]
 }
 
+export type HandoverKind = 'standing' | 'call' | 'job' | 'check_wrong' | 'check_undone' | 'left_on'
+
+/** One thing the next shift should know. {@code goes}: who is on the way to a call. */
+export type HandoverLine = { key: string; kind: HandoverKind; title: string; detail: string; since: string | null; by: string | null; goes: string | null }
+
+/** {@code wholeDay}: no shifts are known for the day. */
+export type HandoverShift = { day: string; start: string; end: string; wholeDay: boolean; state: 'none' | 'handed' | 'confirmed'; handedBy: string | null }
+
+/** {@code lines} and {@code note} are as they were at {@code handedAt}; {@code notes} were added later. */
+export type Handover = {
+  handoverId: string; handedBy: string; handedAt: string; note: string | null; lines: HandoverLine[]
+  notes: { noteId: string; note: string; addedBy: string; addedAt: string }[]; confirmedBy: string | null; confirmedAt: string | null
+}
+
+/** {@code shifts}: newest first. {@code live}: what the page would say now. {@code open}: it can still be handed over. */
+export type HandoverPageData = {
+  shifts: HandoverShift[]; shift: HandoverShift; live: HandoverLine[]; handover: Handover | null; open: boolean
+  changes: { gone: HandoverLine[]; added: HandoverLine[]; changed: { before: HandoverLine; now: HandoverLine }[] } | null
+}
+
 export type LossKind = 'stop' | 'breakdown' | 'pause' | 'none' | 'slow' | 'defect'
 
 /** Why a machine did not run. {@code clockMinutes}: on dates without shifts, by the clock. */
@@ -459,6 +479,11 @@ export const api = {
   correctMachineCheck: (answerId: string, body: MachineCheckReply & { requestId: string; reason: string }) =>
     call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/corrections`, body),
   fixMachineCheck: (answerId: string, done: string) => call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/fix`, { done }),
+
+  handover: (projectId: string, start: string | null) => call<HandoverPageData>('GET', `/mes-api/handovers?${query({ projectId, ...(start ? { start } : {}) })}`),
+  handOver: (body: { projectId: string; requestId: string; start: string; note: string | null }) => call<Handover>('POST', '/mes-api/handovers', body),
+  confirmHandover: (handoverId: string) => call<Handover>('POST', `/mes-api/handovers/${handoverId}/confirm`),
+  addHandoverNote: (handoverId: string, body: { requestId: string; note: string }) => call<Handover>('POST', `/mes-api/handovers/${handoverId}/notes`, body),
 
   helpCalls: (projectId: string) => call<HelpCalls>('GET', `/mes-api/help-calls?${query({ projectId })}`),
   callForHelp: (body: { requestId: string; kind: HelpKind; jobStepId: string | null; equipmentId: string | null; note: string | null }) =>

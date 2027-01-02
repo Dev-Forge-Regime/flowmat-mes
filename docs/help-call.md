@@ -18,7 +18,7 @@ An operator calls for material, maintenance or quality with one press, at the ta
 
 ## On the screen
 
-- Calls are read every ten seconds. When the last answer is older than half a minute, or a read fails, the screen says that it does not know who waits, and since when, and shows no old calls.
+- Calls are read every ten seconds. When the last answer is older than half a minute, or a read fails, the screen says that it does not know who waits, and since when, and shows no old calls. It says so too when nothing could be read from the start.
 - A new call can make a short sound on the board. It is off until someone presses for it there, because browsers allow sound only after a press, and is off again after a reload.
 - How long a call has waited follows the service's clock.
 
