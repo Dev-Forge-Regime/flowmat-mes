@@ -167,7 +167,7 @@ public class InspectionStandardService {
             standard.getInspectionType(), request.result(), request.measuredValue(),
             standard.getStandardMin(), standard.getStandardMax(),
             standard.getUnit() != null ? standard.getUnit() : unit,
-            request.note(), standard.getStandardId(), request.requestId());
+            request.note(), request.quarantineLot(), standard.getStandardId(), request.requestId());
     }
 
     private void apply(InspectionStandard standard, InspectionStandardRequest request) {

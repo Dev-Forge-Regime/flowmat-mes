@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -20,21 +21,25 @@ import org.myweb.flowmat.mes.quality.api.dto.request.DefectCreateRequest;
 import org.myweb.flowmat.mes.quality.api.dto.request.DefectResolveRequest;
 import org.myweb.flowmat.mes.quality.api.dto.request.QualityInspectionCreateRequest;
 import org.myweb.flowmat.mes.quality.api.dto.response.DefectResponse;
+import org.myweb.flowmat.mes.quality.api.dto.response.LotHoldResponse;
 import org.myweb.flowmat.mes.quality.api.dto.response.QualityInspectionResponse;
 import org.myweb.flowmat.mes.quality.domain.entity.DefectLog;
 import org.myweb.flowmat.mes.quality.domain.entity.InspectionStandard;
+import org.myweb.flowmat.mes.quality.domain.entity.LotHold;
 import org.myweb.flowmat.mes.quality.domain.entity.QualityInspection;
 import org.myweb.flowmat.mes.quality.repository.DefectLogRepository;
+import org.myweb.flowmat.mes.quality.repository.LotHoldRepository;
 import org.myweb.flowmat.mes.quality.repository.QualityInspectionRepository;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.global.IdGenerator;
+import org.myweb.flowmat.mes.global.util.InBatches;
 import org.myweb.flowmat.mes.global.paging.ListPredicates;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Inspections and defects (docs/quality.md). Records only: nothing here moves stock. */
+/** Inspections and defects (docs/quality.md). Records only: holding a LOT is FlowMat's, and {@link LotHoldService} asks for it. */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -52,6 +57,7 @@ public class QualityService {
     private final IdGenerator idGenerator;
     private final InspectionStandardService inspectionStandardService;
     private final QualityRequests requests;
+    private final LotHoldRepository holds;
 
     public List<QualityInspectionResponse> listInspections(String projectId, String jobId, String lotId, String itemId) {
         projectAccessService.requireRead(projectId);
@@ -73,7 +79,24 @@ public class QualityService {
         Names names = names(
             inspections.stream().map(QualityInspection::getJobId),
             inspections.stream().map(QualityInspection::getItemId));
-        return inspections.stream().map(inspection -> toResponse(inspection, names)).toList();
+        Map<String, LotHold> held = InBatches.of(inspections.stream().map(QualityInspection::getInspectionId).toList(), holds::findAllByInspectionIdIn)
+            .stream().collect(Collectors.toMap(LotHold::getInspectionId, Function.identity()));
+        return inspections.stream().map(inspection -> toResponse(inspection, names, held.get(inspection.getInspectionId()))).toList();
+    }
+
+    /** Saved with the inspection; {@link LotHoldService} sends it once both are. */
+    private void hold(QualityInspection inspection) {
+        LotHold hold = new LotHold();
+        hold.setHoldId(idGenerator.generate());
+        hold.setProjectId(inspection.getProjectId());
+        hold.setInspectionId(inspection.getInspectionId());
+        hold.setLotId(inspection.getLotId());
+        hold.setLotNo(inspection.getLotNo());
+        hold.setItemId(inspection.getItemId());
+        hold.setHoldStatus(LotHold.WAITING);
+        hold.setRequestedBy(inspection.getInspectedBy());
+        hold.setRequestedAt(inspection.getInspectedAt());
+        holds.saveAndFlush(hold);
     }
 
     @Transactional
@@ -110,6 +133,13 @@ public class QualityService {
         BigDecimal standardMin = QualityNumbers.requireStorable(request.standardMin(), "standardMin");
         BigDecimal standardMax = QualityNumbers.requireStorable(request.standardMax(), "standardMax");
         String result = decideResult(request);
+        boolean quarantine = Boolean.TRUE.equals(request.quarantineLot());
+        if (quarantine && !QualityInspection.FAIL.equals(result)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Only a failed inspection quarantines its LOT.");
+        }
+        if (quarantine && target.lot() == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Pick the LOT to quarantine.");
+        }
         QualityInspection inspection = new QualityInspection();
         inspection.setInspectionId(idGenerator.generate());
         inspection.setProjectId(projectId);
@@ -129,8 +159,10 @@ public class QualityService {
         inspection.setInspectedAt(OffsetDateTime.now());
         inspection.setStandardId(standard == null ? null : standard.getStandardId());
         QualityInspection saved = inspectionRepository.saveAndFlush(inspection);
-        return toResponse(saved, names(
-            Stream.of(saved.getJobId()), Stream.of(saved.getItemId())));
+        if (quarantine) {
+            hold(saved);
+        }
+        return inspectionResponses(List.of(saved)).getFirst();
     }
 
     public List<DefectResponse> listDefects(String projectId, String jobId, String lotId, String itemId, boolean openOnly) {
@@ -315,7 +347,7 @@ public class QualityService {
         return new Names(jobViews, itemViews);
     }
 
-    private QualityInspectionResponse toResponse(QualityInspection inspection, Names names) {
+    private QualityInspectionResponse toResponse(QualityInspection inspection, Names names, LotHold hold) {
         JobView job = names.jobs().get(inspection.getJobId());
         ItemView item = names.items().get(inspection.getItemId());
         return new QualityInspectionResponse(
@@ -337,7 +369,8 @@ public class QualityService {
             inspection.getNote(),
             inspection.getInspectedBy(),
             inspection.getInspectedAt(),
-            inspection.getStandardId()
+            inspection.getStandardId(),
+            hold == null ? null : LotHoldResponse.of(hold)
         );
     }
 

@@ -34,7 +34,7 @@ FlowMat still runs the live manufacturing features. Counted on its `dev` at `d4c
 ## What blocks each step
 
 - M1 and M2: nothing. New projects can use them as soon as they are built.
-- M3: an ERP command to hold and release a LOT over HTTP. FlowMat has it only inside its process.
+- M3: nothing. Corrected on 2027-01-02: this said that FlowMat has no HTTP command to hold a LOT. It has one, `POST /inventory-transactions` with the type `quarantine`, which counts a `requestId` once ([quality](../quality.md#holding-a-lot)).
 - M4: the stock ledger plan (C2e), which is not written yet, and FlowMat's item copies and routing column (C2c, C2d).
 - Any switch: sign-in without FlowMat is **not** needed, since FlowMat still answers who the caller is.
 

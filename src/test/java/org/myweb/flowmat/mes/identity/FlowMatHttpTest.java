@@ -26,6 +26,7 @@ import org.myweb.flowmat.mes.identity.flowmat.FlowMatIdentity;
 import org.myweb.flowmat.mes.item.ItemSource.SourceItem;
 import org.myweb.flowmat.mes.item.flowmat.FlowMatItemSource;
 import org.myweb.flowmat.mes.lot.FlowMatLotSource;
+import org.myweb.flowmat.mes.lot.FlowMatLotStock;
 import org.myweb.flowmat.mes.lot.LotSource.Lot;
 import org.myweb.flowmat.mes.project.FlowMatProjectCalendar;
 import org.myweb.flowmat.mes.project.FlowMatProjectMembers;
@@ -167,6 +168,21 @@ class FlowMatHttpTest {
         assertThat(lots.findProjectLot("p1", "none")).isEmpty();
         assertThat(refusal(() -> lots.findProjectLot("p1", "l3"))).isEqualTo(ErrorCode.BAD_GATEWAY);
         assertThat(asked).containsExactly("/lots/l1", "/lots/l2", "/lots/none", "/lots/l3");
+    }
+
+    @Test
+    void aHoldIsSentAsTheCallerAndARefusalSaysWhy() {
+        replies.put("/inventories?projectId=p1&itemId=i1", ok("[{\"inventoryId\":\"s1\",\"lotId\":\"l2\"},{\"inventoryId\":\"s2\",\"lotId\":\"l1\"},{\"inventoryId\":\"s3\",\"lotId\":null}]"));
+        FlowMatLotStock stock = new FlowMatLotStock(client);
+        assertThat(stock.records("p1", "i1", "l1")).containsExactly("s2");
+        replies.put("/inventory-transactions", ok("{}"));
+        stock.quarantine("s2", "r", "q", "note");
+        assertThat(tokens).containsOnly("Bearer token-of-kim");
+        replies.put("/inventory-transactions", new Reply(409, "{\"message\":\"This stock is already quarantined.\"}"));
+        assertThat(catchThrowableOfType(BusinessException.class, () -> stock.quarantine("s2", "r", "q", "note")))
+            .hasMessage("This stock is already quarantined.").extracting(BusinessException::getErrorCode).isEqualTo(ErrorCode.CONFLICT);
+        replies.put("/inventory-transactions", new Reply(500, "{}"));
+        assertThat(refusal(() -> stock.quarantine("s2", "r", "q", "note"))).isEqualTo(ErrorCode.BAD_GATEWAY);
     }
 
     private void newRequest(String role) {

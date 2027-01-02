@@ -10,6 +10,7 @@ import org.myweb.flowmat.mes.quality.api.dto.response.QualityInspectionResponse;
 import org.myweb.flowmat.mes.quality.application.QualitySearchService;
 import org.myweb.flowmat.mes.quality.application.QualityService;
 import org.myweb.flowmat.mes.global.ApiResponse;
+import org.myweb.flowmat.mes.quality.application.LotHoldService;
 import org.myweb.flowmat.mes.quality.application.QualityAccess;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class QualityInspectionController {
 
     private final QualityAccess prepare;
+    private final LotHoldService holds;
     private final QualityService qualityService;
     private final QualitySearchService searchService;
 
@@ -55,6 +57,8 @@ public class QualityInspectionController {
     @PostMapping
     public ApiResponse<QualityInspectionResponse> recordInspection(@Valid @RequestBody QualityInspectionCreateRequest request) {
         prepare.projectAndLot(request.projectId(), request.lotId());
-        return ApiResponse.ok(qualityService.recordInspection(request));
+        QualityInspectionResponse recorded = qualityService.recordInspection(request);
+        // After the inspection is saved, so that it stays whatever FlowMat answers. Sent again, a hold that still waits goes again too.
+        return ApiResponse.ok(recorded.hold() == null ? recorded : recorded.withHold(holds.send(recorded.hold().holdId())));
     }
 }

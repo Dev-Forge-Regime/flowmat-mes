@@ -24,6 +24,13 @@ public record QualityInspectionResponse(
     String inspectedBy,
     OffsetDateTime inspectedAt,
     /** The inspection standard followed, if any (docs/domain/inspection-standard.md). */
-    String standardId
+    String standardId,
+    /** The request to hold its LOT; null when none was made. */
+    LotHoldResponse hold
 ) {
+
+    public QualityInspectionResponse withHold(LotHoldResponse next) {
+        return new QualityInspectionResponse(inspectionId, projectId, jobId, jobNo, itemId, itemCode, itemName, lotId, lotNo, inspectionType,
+            resultStatus, measuredValue, standardMin, standardMax, unit, note, inspectedBy, inspectedAt, standardId, next);
+    }
 }
