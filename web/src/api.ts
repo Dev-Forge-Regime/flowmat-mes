@@ -276,6 +276,8 @@ export type MachineFigures = {
   clockRunMinutes: number; datesWithoutShifts: number; standing: MachineLoss[]; made: { unit: string; good: number; defect: number }[]
   workedMinutes: number; standardMinutes: number | null
   availability: number | null; performance: number | null; quality: number | null; oee: number | null; missing: MissingFigure[]
+  /** Begun outside the shifts and on for hours without a press: counted, but perhaps never paused. */
+  leftOn: string[]
 }
 
 export type MachineDays = {

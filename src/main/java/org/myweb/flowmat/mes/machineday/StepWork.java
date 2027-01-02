@@ -1,6 +1,7 @@
 package org.myweb.flowmat.mes.machineday;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,6 +10,8 @@ import org.myweb.flowmat.mes.machineday.StepPresses.Press;
 
 /** What the presses on one step say: when it ran, when it was paused and why, and what was made when. */
 final class StepWork {
+    /** Longer than people work on without touching the screen. */
+    private static final Duration LONG = Duration.ofHours(4);
     /** Anything of the step: its names and its standard time. */
     final Press about;
     final List<Span> runs = new ArrayList<>();
@@ -101,6 +104,26 @@ final class StepWork {
                     to = presses.stream().filter(at -> at.isAfter(from) && at.isBefore(limit)).max(Instant::compareTo).orElse(from);
                 }
                 some.add(Spans.of(from, to));
+            }
+        }
+        return Spans.union(some);
+    }
+
+    /** The parts of {@link #worked} that were begun outside the planned time and went on for hours without a press: perhaps nobody paused it. */
+    Spans leftOn(Spans outside) {
+        List<Spans> some = new ArrayList<>();
+        for (int i = 0; i < runs.size(); i++) {
+            Span run = runs.get(i);
+            boolean ended = !(runsNow && i == runs.size() - 1);
+            for (Span gap : outside.all()) {
+                boolean begunHere = !run.from().isBefore(gap.from()) && run.from().isBefore(gap.to());
+                if (begunHere && !(ended && run.to().isBefore(gap.to()))) {
+                    Instant to = earlier(run.to(), gap.to());
+                    Instant last = presses.stream().filter(at -> !at.isBefore(run.from()) && at.isBefore(to)).max(Instant::compareTo).orElse(run.from());
+                    if (Duration.between(last, to).compareTo(LONG) > 0) {
+                        some.add(Spans.of(last, to));
+                    }
+                }
             }
         }
         return Spans.union(some);

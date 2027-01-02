@@ -142,6 +142,25 @@ class MachineTimeTest {
     }
 
     @Test
+    void aJobBegunAfterTheShiftAndNeverPausedIsCountedAndPointedOut() {
+        step(1, "4 19:00 start", "4 20:00 report 60", "5 10:00 finish 60");
+        Figures of = day(4);
+        assertThat(of.outsideMinutes()).isEqualByComparingTo("300");
+        assertThat(of.leftOn()).containsExactly("1번 절단");
+        assertThat(day(5).leftOn()).containsExactly("1번 절단");
+        assertThat(day(6).leftOn()).isEmpty();
+
+        // Overtime that was ended, an early start, and a job left on since the shift, which is not counted anyway.
+        steps.clear();
+        step(2, "4 18:00 start", "4 23:30 finish 60");
+        step(3, "5 07:00 start", "5 12:00 pause");
+        step(4, "5 17:00 start", "6 10:00 finish 60");
+        assertThat(day(4).leftOn()).isEmpty();
+        assertThat(day(5).leftOn()).isEmpty();
+        assertThat(day(6).leftOn()).isEmpty();
+    }
+
+    @Test
     void aNightShiftIsSplitAtMidnight() {
         shifts.clear();
         shifts.add(Spans.of(at(4, "22:00"), at(5, "06:00")));
