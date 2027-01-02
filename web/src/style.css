@@ -133,6 +133,9 @@ h3, h4 { margin: 0; font-size: 1rem; }
 details > button { margin-top: 10px; }
 .failed { display: grid; gap: 6px; margin-top: 10px; }
 .unsent a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.calls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.calls button { word-break: keep-all; min-height: 72px; font-size: 1.15rem; padding: 0 4px; white-space: normal; }
+.calls button[aria-pressed='true'] { background: var(--warn-soft); border: 2px solid var(--warn); }
 .answer { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .answer button { min-height: 56px; }
 .answer button[aria-pressed='true'] { background: var(--soft); border: 2px solid var(--accent); }

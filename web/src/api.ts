@@ -260,6 +260,19 @@ export type OrderedStep = {
 /** What is still to do on one machine, in order. {@code version} 0: nobody has put it in order. */
 export type MachineOrder = { equipmentId: string; equipmentName: string; version: number; changedBy: string | null; changedAt: string | null; steps: OrderedStep[] }
 
+export type HelpKind = 'material' | 'maintenance' | 'quality'
+
+/** A call for help at a machine, or at the work center of a step without one. {@code day}: the project's day on which it was made. */
+export type HelpCall = {
+  callId: string; kind: HelpKind; state: 'waiting' | 'taken' | 'closed' | 'withdrawn'; equipmentId: string | null; place: string
+  jobNo: number | null; itemName: string | null; stepName: string | null; note: string | null; calledBy: string; calledAt: string; day: string; takenBy: string | null
+}
+
+/** {@code open}: the longest wait first. {@code averageMinutes}: null while too few were answered to say. */
+export type HelpCalls = {
+  readAt: string; today: string; open: HelpCall[]; week: { kind: HelpKind; place: string; calls: number; answered: number; averageMinutes: number | null }[]
+}
+
 export type LossKind = 'stop' | 'breakdown' | 'pause' | 'none' | 'slow' | 'defect'
 
 /** Why a machine did not run. {@code clockMinutes}: on dates without shifts, by the clock. */
@@ -446,6 +459,13 @@ export const api = {
   correctMachineCheck: (answerId: string, body: MachineCheckReply & { requestId: string; reason: string }) =>
     call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/corrections`, body),
   fixMachineCheck: (answerId: string, done: string) => call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/fix`, { done }),
+
+  helpCalls: (projectId: string) => call<HelpCalls>('GET', `/mes-api/help-calls?${query({ projectId })}`),
+  callForHelp: (body: { requestId: string; kind: HelpKind; jobStepId: string | null; equipmentId: string | null; note: string | null }) =>
+    call<{ call: HelpCall; made: boolean }>('POST', '/mes-api/help-calls', body),
+  takeHelpCall: (callId: string) => call<HelpCall>('POST', `/mes-api/help-calls/${callId}/take`),
+  closeHelpCall: (callId: string, done: string) => call<HelpCall>('POST', `/mes-api/help-calls/${callId}/close`, { done }),
+  withdrawHelpCall: (callId: string) => call<HelpCall>('POST', `/mes-api/help-calls/${callId}/withdraw`),
 
   machineOrders: (projectId: string) => call<MachineOrder[]>('GET', `/mes-api/machine-orders?${query({ projectId })}`),
   saveMachineOrder: (equipmentId: string, expectedVersion: number, jobStepIds: string[]) =>

@@ -3,6 +3,8 @@ import { api, type CheckResult, type Job, type JobStep, type Press, type Reason,
 import { Checks } from './Checks'
 import { Dialog } from './Dialog'
 import { messageOf, usePolled, useStored } from './hooks'
+import { HelpBar } from './Help'
+import { useHelpCalls } from './helpcalls'
 import { RaiseNcr } from './RaiseNcr'
 import { useNames } from './names'
 import { StopBar, useStops } from './Stops'
@@ -25,6 +27,7 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
   const [asking, setAsking] = useState<'pause' | 'report' | 'finish' | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const stops = useStops(projectId)
+  const help = useHelpCalls(projectId)
   const readChecks = useCallback(() => api.machineChecks(projectId), [projectId])
   const readOrders = useCallback(() => api.machineOrders(projectId), [projectId])
   const orders = usePolled(readOrders, 15).data ?? []
@@ -161,6 +164,8 @@ export function OperatorPage({ projectId, userId }: { projectId: string; userId:
             </div>
           {missing > 0 && task.step.status !== 'ready' && <p>꼭 확인할 것이 {missing}개 남아 완료할 수 없습니다.</p>}
           {task.step.checks.length > 0 && <Checks key={task.step.jobStepId} checks={task.step.checks} open={task.step.status !== 'done'} held={held} onResult={check} />}
+          <HelpBar key={`help ${task.step.jobStepId}`} place={task.step.equipmentName ?? task.step.workCenter ?? ''} equipmentId={task.step.equipmentId} jobStepId={task.step.jobStepId}
+            help={help} stops={stops} name={name} userId={userId} />
           <div className="row"><button onClick={() => { setNotice(null); setReporting(true) }}>문제 알리기</button></div>
           {notice && <p role="status" className="notice">{notice}</p>}
           {reporting && (

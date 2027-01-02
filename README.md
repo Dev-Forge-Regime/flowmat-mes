@@ -16,6 +16,7 @@
 - [The machine day: availability, performance, quality](docs/machine-day.md)
 - [The daily machine check](docs/machine-check.md)
 - [The order of work on a machine](docs/machine-order.md)
+- [The call for help](docs/help-call.md)
 - [Workforce](docs/workforce.md)
 - [Quality](docs/quality.md)
 - [Trying it against a real FlowMat](docs/real-flowmat.md)
