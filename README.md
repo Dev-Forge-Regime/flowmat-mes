@@ -10,6 +10,7 @@
 - [설치, 백업, 복원](docs/install.md)
 - [Job rules and API](docs/jobs.md)
 - [ADR-002: the order of moving manufacturing from FlowMat](docs/adr/ADR-002-moving-manufacturing-from-flowmat.md)
+- [ADR-003: who is working at a shared terminal (proposed)](docs/adr/ADR-003-operator-on-a-shared-terminal.md)
 - [Equipment](docs/equipment.md)
 - [Workforce](docs/workforce.md)
 - [Quality](docs/quality.md)
