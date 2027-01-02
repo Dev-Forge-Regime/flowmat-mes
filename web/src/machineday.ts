@@ -36,6 +36,7 @@ export function notes(of: MachineFigures): string[] {
     // Steps without a quantity say it better than "nothing was written".
     ...of.missing.filter((one) => !(silent && one.kind === 'nothing_made')).map((one) => MISSING[one.kind](some(one.steps))),
     of.plannedMinutes !== null && of.datesWithoutShifts > 0 ? `교대가 없던 ${of.datesWithoutShifts}일은 가동률에서 뺐습니다.` : null,
+    of.leftOn.length > 0 ? `교대 밖에 시작해 네 시간 넘게 아무도 누르지 않은 작업이 있습니다: ${some(of.leftOn)}. 일한 시간으로 셌습니다. 멈춤을 빠뜨린 것이면 실제보다 길게 나온 것입니다.` : null,
     of.performance !== null && of.performance > 1 ? '기준 시간보다 빠릅니다. 공정 순서의 작업 시간이 맞는지, 수량을 다른 날에 적지 않았는지 보세요.' : null,
   ].filter((one) => one !== null)
 }

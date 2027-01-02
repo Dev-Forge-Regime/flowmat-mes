@@ -217,6 +217,49 @@ export type Reason = { reasonId: string; kind: ReasonKind; name: string; active:
  */
 export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number; leftOut: number; byClock: number }
 
+/** Something to look at on a machine before work ({@code measured}: a number, and the limits say whether it is right). */
+export type MachineCheckItem = { itemId: string; itemNo: number; question: string; measured: boolean; unit: string | null; lowerLimit: number | null; upperLimit: number | null }
+
+export type MachineCheckList = { listId: string; versionNo: number; effectiveFrom: string; createdBy: string; items: MachineCheckItem[] }
+
+/** {@code replaced}: corrected by another one, and no longer counts. */
+export type MachineCheckAnswer = {
+  answerId: string; itemId: string; value: number | null; passed: boolean; note: string | null; answeredBy: string; answeredAt: string
+  replacesId: string | null; replaceReason: string | null; replaced: boolean; fix: { done: string; doneBy: string; doneAt: string } | null
+}
+
+export type MachineCheckSheet = { sheetId: string; day: string; listId: string; checkedBy: string; checkedAt: string; answers: MachineCheckAnswer[] }
+
+export type MachineCheckState = 'done' | 'waiting' | 'missed' | 'off' | 'none' | 'future'
+
+export type MachineToCheck = {
+  equipmentId: string; equipmentName: string; state: MachineCheckState; list: MachineCheckList | null; latest: MachineCheckList | null
+  sheet: MachineCheckSheet | null; missed: string[]
+}
+
+/** Something wrong that nobody has dealt with yet. */
+export type WrongCheck = {
+  answerId: string; equipmentName: string; day: string; question: string; value: number | null; unit: string | null
+  lowerLimit: number | null; upperLimit: number | null; note: string | null; answeredBy: string
+}
+
+export type MachineChecks = { day: string; machines: MachineToCheck[]; wrong: WrongCheck[] }
+
+export type MachineCheckMonth = {
+  equipmentName: string; month: string; lists: MachineCheckList[]; days: { day: string; state: MachineCheckState; sheet: MachineCheckSheet | null }[]
+}
+
+export type MachineCheckReply = { value: number | null; passed: boolean | null; note: string | null }
+
+/** {@code ordered}: a foreman gave it this place. {@code skips}: it runs while one put before it still waits. */
+export type OrderedStep = {
+  jobStepId: string; jobNo: number; itemName: string; stepName: string; status: StepStatus; workDate: string; targetQuantity: number; unitCode: string
+  ordered: boolean; skips: boolean
+}
+
+/** What is still to do on one machine, in order. {@code version} 0: nobody has put it in order. */
+export type MachineOrder = { equipmentId: string; equipmentName: string; version: number; changedBy: string | null; changedAt: string | null; steps: OrderedStep[] }
+
 export type LossKind = 'stop' | 'breakdown' | 'pause' | 'none' | 'slow' | 'defect'
 
 /** Why a machine did not run. {@code clockMinutes}: on dates without shifts, by the clock. */
@@ -233,6 +276,8 @@ export type MachineFigures = {
   clockRunMinutes: number; datesWithoutShifts: number; standing: MachineLoss[]; made: { unit: string; good: number; defect: number }[]
   workedMinutes: number; standardMinutes: number | null
   availability: number | null; performance: number | null; quality: number | null; oee: number | null; missing: MissingFigure[]
+  /** Begun outside the shifts and on for hours without a press: counted, but perhaps never paused. */
+  leftOn: string[]
 }
 
 export type MachineDays = {
@@ -391,6 +436,20 @@ export const api = {
     call<Stop>('POST', '/mes-api/equipment-stops', body),
   endStop: (stopId: string, endedAt: string | null) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/end`, { endedAt }),
   cancelStop: (stopId: string, reason: string) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/cancel`, { reason }),
+
+  machineChecks: (projectId: string) => call<MachineChecks>('GET', `/mes-api/machine-checks?${query({ projectId })}`),
+  machineCheckMonth: (equipmentId: string, month: string) => call<MachineCheckMonth>('GET', `/mes-api/machine-checks/${equipmentId}/month?${query({ month })}`),
+  saveMachineCheckList: (equipmentId: string, expectedVersion: number, items: Omit<MachineCheckItem, 'itemId' | 'itemNo'>[]) =>
+    call<MachineCheckList>('PUT', `/mes-api/machine-checks/${equipmentId}/list`, { expectedVersion, items }),
+  checkMachine: (equipmentId: string, body: { requestId: string; day: string; listId: string; answers: (MachineCheckReply & { itemId: string })[] }) =>
+    call<MachineCheckSheet>('POST', `/mes-api/machine-checks/${equipmentId}/sheets`, body),
+  correctMachineCheck: (answerId: string, body: MachineCheckReply & { requestId: string; reason: string }) =>
+    call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/corrections`, body),
+  fixMachineCheck: (answerId: string, done: string) => call<MachineCheckSheet>('POST', `/mes-api/machine-check-answers/${answerId}/fix`, { done }),
+
+  machineOrders: (projectId: string) => call<MachineOrder[]>('GET', `/mes-api/machine-orders?${query({ projectId })}`),
+  saveMachineOrder: (equipmentId: string, expectedVersion: number, jobStepIds: string[]) =>
+    call<MachineOrder>('PUT', `/mes-api/machine-orders/${equipmentId}`, { expectedVersion, jobStepIds }),
 
   machineDays: (projectId: string, from: string, to: string) => call<MachineDays>('GET', `/mes-api/machine-days?${query({ projectId, from, to })}`),
 

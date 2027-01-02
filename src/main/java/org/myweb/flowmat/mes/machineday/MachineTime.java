@@ -32,6 +32,7 @@ final class MachineTime {
     private final Spans run;
     private final Spans unconfirmed;
     private final Map<StepWork, Spans> worked = new LinkedHashMap<>();
+    private final Map<StepWork, Spans> leftOn = new LinkedHashMap<>();
     private final List<Standing> standing = new ArrayList<>();
 
     /** A time the machine stood still and why. */
@@ -58,6 +59,7 @@ final class MachineTime {
         Spans outside = reach.less(planned);
         Spans stopped = Spans.union(stops.stream().map(one -> Spans.of(one.from(), one.to())).toList());
         steps.forEach(one -> worked.put(one, one.worked(planned, outside).less(stopped)));
+        steps.forEach(one -> leftOn.put(one, one.leftOn(outside).less(stopped)));
         run = Spans.union(worked.values());
         unconfirmed = Spans.union(steps.stream().map(StepWork::ran).toList()).less(stopped).less(run);
 
@@ -156,7 +158,8 @@ final class MachineTime {
             minutes(run.within(open).within(from, to).seconds()), datesWithoutShifts, standing(from, to),
             byUnit.entrySet().stream().map(one -> new Made(one.getKey(), Input.plain(one.getValue()[0]), Input.plain(one.getValue()[1]))).toList(),
             minutes(work), noStandard.isEmpty() && !byUnit.isEmpty() ? Input.plain(standard.setScale(1, RoundingMode.HALF_UP)) : null,
-            Input.plain(availability), Input.plain(performance), Input.plain(quality), Input.plain(oee), missing);
+            Input.plain(availability), Input.plain(performance), Input.plain(quality), Input.plain(oee), missing,
+            steps.stream().filter(one -> !leftOn.get(one).within(from, to).isEmpty()).map(one -> one.about.jobNo() + "번 " + one.about.stepName()).toList());
     }
 
     /** As the time it stood, and the planned time lost to running slower than the standard and to defective pieces, where that is known. */

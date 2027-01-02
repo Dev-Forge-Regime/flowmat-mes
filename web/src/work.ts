@@ -1,4 +1,4 @@
-import type { Check, Job, JobStep, StepStatus } from './api'
+import type { Check, Job, JobStep, MachineOrder, StepStatus } from './api'
 
 export type Task = { job: Job; step: JobStep; previous: JobStep | null }
 
@@ -6,12 +6,36 @@ export const STATUS_LABEL: Record<StepStatus, string> = { ready: '대기', runni
 
 const ORDER: Record<StepStatus, number> = { running: 0, paused: 1, ready: 2, done: 3 }
 
-/** Every step of the jobs as one list: what runs first, then what is paused, then what waits, each in the order of the jobs. */
-export function tasksOf(jobs: Job[], workCenter: string | null): Task[] {
+/** The place a foreman gave each step on its machine, from 1. */
+export function placesOf(orders: MachineOrder[]): Map<string, number> {
+  return new Map(orders.flatMap((one) => one.steps.filter((step) => step.ordered).map((step, index) => [step.jobStepId, index + 1] as const)))
+}
+
+/** The step to start next on each machine that was put in order, by machine. */
+export function nextOf(orders: MachineOrder[]): Map<string, MachineOrder['steps'][number]> {
+  return new Map(orders.flatMap((one) => {
+    const next = one.steps.find((step) => step.ordered && step.status === 'ready')
+    return next ? [[one.equipmentId, next] as const] : []
+  }))
+}
+
+/** The list with the one at {@code from} put at {@code to}. */
+export function moved<T>(all: T[], from: number, to: number): T[] {
+  const next = [...all]
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+
+/**
+ * Every step of the jobs as one list: what runs first, then what is paused, then what waits, each by its place on its machine and then in
+ * the order of the jobs.
+ */
+export function tasksOf(jobs: Job[], workCenter: string | null, places = new Map<string, number>()): Task[] {
+  const place = (task: Task) => places.get(task.step.jobStepId) ?? Number.MAX_SAFE_INTEGER
   return jobs
     .flatMap((job) => job.steps.map((step, index): Task => ({ job, step, previous: job.steps[index - 1] ?? null })))
     .filter((task) => workCenter === null || task.step.workCenter === workCenter)
-    .sort((a, b) => ORDER[a.step.status] - ORDER[b.step.status])
+    .sort((a, b) => ORDER[a.step.status] - ORDER[b.step.status] || place(a) - place(b))
 }
 
 export function workCentersOf(jobs: Job[]): string[] {
