@@ -12,6 +12,7 @@
 - [ADR-002: the order of moving manufacturing from FlowMat](docs/adr/ADR-002-moving-manufacturing-from-flowmat.md)
 - [ADR-003: who is working at a shared terminal (proposed)](docs/adr/ADR-003-operator-on-a-shared-terminal.md)
 - [Equipment](docs/equipment.md)
+- [The machine day: availability, performance, quality](docs/machine-day.md)
 - [Workforce](docs/workforce.md)
 - [Quality](docs/quality.md)
 - [Trying it against a real FlowMat](docs/real-flowmat.md)

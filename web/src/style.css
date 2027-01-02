@@ -94,7 +94,7 @@ th, td { text-align: left; padding: 6px 10px; border-top: 1px solid var(--line);
 thead th { border-top: 0; color: var(--muted); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .meter { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
-.inline { display: flex; align-items: center; gap: 8px; }
+.inline { display: flex; white-space: nowrap; align-items: center; gap: 8px; }
 .grow { flex: 1 1 160px; width: auto; }
 summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
 .revisions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -117,7 +117,7 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 }
 @media (max-width: 480px) {
   .bar { padding: 8px; }
-  .bar nav { width: 100%; }
+  .bar nav { width: 100%; flex-wrap: wrap; }
   .bar a { flex: 1 1 auto; justify-content: center; padding: 0 4px; white-space: nowrap; }
   .bar-end { width: 100%; }
   .bar select { max-width: none; flex: 1; }
@@ -127,6 +127,8 @@ legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 48px)); gap: 4px; width: 100%; }
 .days button { padding: 0; }
 .inline input { width: auto; }
+.wrap { white-space: normal; }
+.sum { font-size: .9rem; font-weight: 400; color: var(--muted); display: block; }
 h3, h4 { margin: 0; font-size: 1rem; }
 details > button { margin-top: 10px; }
 .failed { display: grid; gap: 6px; margin-top: 10px; }

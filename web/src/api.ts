@@ -198,6 +198,30 @@ export type Reason = { reasonId: string; kind: ReasonKind; name: string; active:
  */
 export type ReasonTotal = { reasonId: string | null; name: string | null; times: number; amount: number; leftOut: number; byClock: number }
 
+export type LossKind = 'stop' | 'breakdown' | 'pause' | 'none' | 'slow' | 'defect'
+
+/** Why a machine did not run. {@code clockMinutes}: on dates without shifts, by the clock. */
+export type MachineLoss = { kind: LossKind; reason: string | null; times: number; minutes: number; clockMinutes: number }
+
+/** What keeps a figure from being known, and the steps it is about. */
+export type MissingFigure = {
+  kind: 'no_shifts' | 'day_off' | 'not_yet' | 'not_run' | 'nothing_made' | 'mixed_units' | 'no_standard' | 'no_quantity' | 'no_work'; steps: string[]
+}
+
+/** Minutes, and rates of 1. Null is not known, never 0 (docs/machine-day.md). */
+export type MachineFigures = {
+  plannedMinutes: number | null; maintenanceMinutes: number; runMinutes: number; outsideMinutes: number; unconfirmedMinutes: number
+  clockRunMinutes: number; datesWithoutShifts: number; standing: MachineLoss[]; made: { unit: string; good: number; defect: number }[]
+  workedMinutes: number; standardMinutes: number | null
+  availability: number | null; performance: number | null; quality: number | null; oee: number | null; missing: MissingFigure[]
+}
+
+export type MachineDays = {
+  losses: { equipmentId: string; equipmentName: string; kind: LossKind; reason: string | null; times: number; minutes: number }[]
+  machines: { equipmentId: string; equipmentName: string; total: MachineFigures; days: { day: string; figures: MachineFigures }[] }[]
+  withoutMachine: number
+}
+
 export type Item = {
   itemId: string
   itemCode: string
@@ -348,6 +372,8 @@ export const api = {
     call<Stop>('POST', '/mes-api/equipment-stops', body),
   endStop: (stopId: string, endedAt: string | null) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/end`, { endedAt }),
   cancelStop: (stopId: string, reason: string) => call<Stop>('POST', `/mes-api/equipment-stops/${stopId}/cancel`, { reason }),
+
+  machineDays: (projectId: string, from: string, to: string) => call<MachineDays>('GET', `/mes-api/machine-days?${query({ projectId, from, to })}`),
 
   reasons: (projectId: string) => call<Reason[]>('GET', `/mes-api/reasons?${query({ projectId })}`),
   putReason: (body: { projectId: string; kind: ReasonKind; name: string; active: boolean }) => call<Reason>('PUT', '/mes-api/reasons', body),

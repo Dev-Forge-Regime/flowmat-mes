@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -680,6 +681,10 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
             equipment.getEquipmentId(), from, to), from, to);
     }
 
+    /** {@code shifts} on the dates with a calendar, {@code open} the whole of each date without one. */
+    public record WorkingHours(List<EquipmentSlot> shifts, List<EquipmentSlot> open) {
+    }
+
     /** Calendars, days of their own and downtime of much equipment, each read once (docs/equipment.md "One query set"). */
     public final class Plans {
         private final Map<String, List<Version>> versions;
@@ -718,6 +723,25 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
                 from.toInstant(), to.toInstant());
             return !shifts.calendarSet() ? Optional.empty()
                 : Optional.of(new CountedTime(merge(shifts.spans()).stream().mapToLong(Span::seconds).sum(), !shifts.open().isEmpty()));
+        }
+
+        /**
+         * When it is to work in the window, apart for the dates with a calendar and the dates without, which are whole. Planned downtime
+         * is left in, and the window must lie within what was read.
+         */
+        public WorkingHours workingHours(Equipment equipment, OffsetDateTime from, OffsetDateTime to) {
+            List<EquipmentDayOverride> own = days.getOrDefault(equipment.getEquipmentId(), List.of());
+            Instant start = from.toInstant();
+            Instant end = to.toInstant();
+            Shifts shifts = shifts(versions.getOrDefault(equipment.getEquipmentId(), List.of()), equipment,
+                (first, last) -> own.stream().filter(day -> !day.getOverrideDate().isBefore(first) && !day.getOverrideDate().isAfter(last)).toList(),
+                start, end);
+            boolean never = shifts.worked().isEmpty() && shifts.open().isEmpty() && !shifts.calendarSet();
+            return new WorkingHours(slots(shifts.worked()), slots(never ? List.of(new Span(start, end)) : shifts.open()));
+        }
+
+        private static List<EquipmentSlot> slots(List<Span> some) {
+            return merge(some).stream().map(one -> new EquipmentSlot(one.start().atOffset(ZoneOffset.UTC), one.end().atOffset(ZoneOffset.UTC))).toList();
         }
 
         /** Live downtime that overlaps what was read, earliest first. */
