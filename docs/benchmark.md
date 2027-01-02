@@ -82,7 +82,7 @@ This decides what to build here and in what order. One test applies: **does a fo
 | 4 | **Pause and defect reasons**: a short list the factory edits, totals by reason | Both | The week's three largest reasons are visible |
 | 5 | **Instructions and required checks on steps** | Operator | A step cannot be completed with a check missing |
 | 6 | **Equipment downtime**, apart from jobs | Both | Stopped time is known for each machine |
-| 7 | **Operator check on a shared terminal** | Operator | Each record says who did it |
+| 7 | **Operator check on a shared terminal** ([proposed](adr/ADR-003-operator-on-a-shared-terminal.md)) | Operator | Each record says who did it |
 | 8 | **Input and output LOTs, and the ERP link** by events | Foreman | Stock is not entered twice |
 
 5 and 6 overlap quality and equipment features FlowMat already has, so the move is planned first to avoid two live copies.
