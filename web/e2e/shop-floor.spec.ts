@@ -686,3 +686,60 @@ test('a machine stops and runs again, and a forgotten stop is ended at the right
   await expect(page.getByRole('region', { name: '설비 정지' })).toContainText('교대가 정해지지 않아 밤과 쉬는 시간까지 센 것이')
   await looksRight(page)
 })
+
+test('the foreman sees where the time of a machine went, and what keeps a rate from being known', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  const press = `프레스 ${Date.now()}`
+  await page.getByRole('link', { name: '설비' }).click()
+  await page.getByRole('button', { name: '설비 더하기' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('설비 이름').fill(press)
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog).toBeHidden()
+  const code = await makeJob(page, ['절단'], press)
+  const task = await openTask(page, code, '절단')
+  await task.getByRole('button', { name: '시작' }).click()
+  await expect(task.getByText('하는 중')).toBeVisible()
+  // Time is counted in whole seconds.
+  await page.waitForTimeout(1_500)
+
+  await page.getByRole('link', { name: '가동' }).click()
+  await expect(page.getByRole('region', { name: '어제 가장 많이 놓친 시간' })).toContainText(press)
+  const card = page.getByRole('article', { name: press })
+  await expect(card).toContainText('계획 시간 모름')
+  await page.getByLabel('기간').selectOption('오늘')
+  // Nothing is made up: no shifts, no quantity, so no rates but what to enter instead.
+  await expect(card).toContainText('교대가 없어 계획 시간을 모릅니다')
+  await expect(card).toContainText(/적은 수량이 없어 성능을 모릅니다: \d+번 절단/)
+  await expect(card.getByText('—')).toHaveCount(4)
+  await looksRight(page)
+
+  // A machine with shifts; days that are over cannot be worked on here, so the answer is made up.
+  await page.getByRole('link', { name: '작업', exact: true }).click()
+  await page.route('**/machine-days?**', async (route) => {
+    const answer = await (await route.fetch()).json()
+    const figures = {
+      plannedMinutes: 480, maintenanceMinutes: 30, runMinutes: 300, outsideMinutes: 120, unconfirmedMinutes: 60, clockRunMinutes: 0, datesWithoutShifts: 0,
+      standing: [{ kind: 'stop', reason: '고장', times: 2, minutes: 120, clockMinutes: 0 }, { kind: 'none', reason: null, times: 1, minutes: 60, clockMinutes: 0 }],
+      made: [{ unit: 'EA', good: 180, defect: 20 }], workedMinutes: 420, standardMinutes: 315,
+      availability: 0.625, performance: 0.75, quality: 0.9, oee: 0.4219, missing: [],
+    }
+    answer.data = {
+      withoutMachine: 1, machines: [{ equipmentId: 'm', equipmentName: press, total: figures, days: [{ day: '2026-05-04', figures }, { day: '2026-05-05', figures }] }],
+      losses: [{ equipmentId: 'm', equipmentName: press, kind: 'stop', reason: '고장', times: 2, minutes: 120 }, { equipmentId: 'm', equipmentName: press, kind: 'slow', reason: null, times: 0, minutes: 75 }],
+    }
+    await route.fulfill({ json: answer })
+  })
+  await page.getByRole('link', { name: '가동' }).click()
+  await expect(page.getByRole('region', { name: '이번 주 가장 많이 놓친 시간' }).getByRole('listitem').first()).toContainText('설비 정지: 고장2시간 0분')
+  await expect(card).toContainText('42.2%')
+  await expect(card).toContainText('돌아간 5시간 0분 ÷ 계획 8시간 0분')
+  await expect(card).toContainText('기준 5시간 15분 ÷ 작업 7시간 0분')
+  await looksRight(page)
+  await page.screenshot({ path: info.outputPath('machine-day-phone.png'), fullPage: true })
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.getByRole('button', { name: '어둡게' }).click()
+  await looksRight(page)
+  await page.screenshot({ path: info.outputPath('machine-day-tablet.png'), fullPage: true })
+})

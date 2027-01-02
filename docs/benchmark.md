@@ -70,7 +70,8 @@ This decides what to build here and in what order. One test applies: **does a fo
 | Shared terminal | Odoo: pick a name, enter a PIN | None; everyone signs in | **Take later.** It touches sign-in and needs its own design |
 | Stock depletion | Plex: with production | Run inputs move the ledger | **Not here.** The ledger is ERP's; MES records and requests |
 | Customers build screens | Tulip's core | None | **No.** Small factories have nobody to build screens |
-| SPC, OEE | Plex | Inspection records and a summary; no OEE | **Later**, once quantities, defects and pauses arrive daily |
+| SPC | Plex | Inspection records and a summary | **Later** |
+| OEE | Plex | None | **Done** once quantities, defects and pauses arrived daily ([machine day](machine-day.md)) |
 
 ## Order of work
 
