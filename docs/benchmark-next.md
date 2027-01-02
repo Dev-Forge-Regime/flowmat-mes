@@ -1,12 +1,14 @@
 # The next five for the floor
 
-Date: 2027-01-02. It follows the [first benchmark](benchmark.md), whose items 1–6 and machine day are made or in review. Items 7 (PIN at a shared terminal) and 8 (the ERP's ledger) wait for the owner and are not repeated here. **Chosen on 2027-01-02: 1, then 2.** 3 waits for the owner's word on messages, 5 for where files are kept, and 4 comes after them.
+Date: 2027-01-02. It follows the [first benchmark](benchmark.md), whose items 1–6 and machine day are made or in review. Items 7 (PIN at a shared terminal) and 8 (the ERP's ledger) wait for the owner and are not repeated here. **Chosen on 2027-01-02: 1, 2, then 3.** 3 shows calls on this service's screens only: sending them anywhere is still the owner's to decide and can be added later. 4 comes next, and 5 waits for where files are kept.
 
 | # | State |
 |---|---|
 | 1 Daily machine check | [Done](machine-check.md) |
 | 2 Order of work for each machine | [Done](machine-order.md) |
-| 3, 4, 5 | Waiting |
+| 3 Call for help | [Done](help-call.md), on the screens only |
+| 4 Shift handover | Next |
+| 5 Drawing or photo on a step | Waiting |
 
 The test is the same: does a foreman or an operator of a small Korean factory use it every day?
 

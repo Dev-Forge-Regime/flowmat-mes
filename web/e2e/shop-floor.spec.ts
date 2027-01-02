@@ -906,6 +906,106 @@ for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet'
   })
 }
 
+for (const [name, width, height, dark] of [['phone', 390, 844, false], ['tablet', 1024, 768, true]] as const) {
+  test(`help is called with one press and answered on a ${name}`, async ({ page, browser }, info) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page, 'lee')
+    if (dark) await page.getByRole('button', { name: '어둡게' }).click()
+    const press = `사출기 ${Date.now()}`
+    await page.getByRole('link', { name: '설비' }).click()
+    await page.getByRole('button', { name: '설비 더하기' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('설비 이름').fill(press)
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(dialog).toBeHidden()
+    const bar = page.getByRole('region', { name: `${press} 도움 부르기` })
+
+    // The foreman's board, on another terminal, with the sound on.
+    const board = await (await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width, height } })).newPage()
+    await board.addInitScript(() => {
+      const start = OscillatorNode.prototype.start
+      Object.assign(window, { tones: 0 })
+      OscillatorNode.prototype.start = function (...when) { (window as unknown as { tones: number }).tones++; return start.apply(this, when) }
+    })
+    const tones = () => board.evaluate(() => (window as unknown as { tones: number }).tones)
+    await signIn(board)
+    await board.getByRole('link', { name: '현황' }).click()
+    const waiting = board.getByRole('region', { name: '도움을 기다리는 곳' })
+    await expect(waiting).toBeVisible()
+    expect(await tones()).toBe(0)
+    await waiting.getByRole('button', { name: '새로 부르면 소리 내기' }).click()
+    expect(await tones()).toBe(2)
+
+    // The answer is lost, and the same press again makes no second call.
+    await bar.getByLabel('부를 때 메모').fill('원료 떨어짐')
+    await page.route('**/help-calls', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await route.fetch()
+      return route.abort()
+    })
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar.getByRole('alert')).toContainText('닿지 않습니다')
+    await page.unrouteAll()
+    await expect(bar).toContainText('자재 부름')
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar.getByLabel('부를 때 메모')).toHaveValue('')
+    await bar.getByRole('button', { name: '자재 부르기' }).click()
+    await expect(bar).toContainText('lee이(가) 이미 불렀습니다')
+    await expect(bar.getByText('자재 부름')).toHaveCount(1)
+    await expect(bar).toContainText('아직 아무도 답하지 않음')
+    await looksRight(page)
+    await page.screenshot({ path: info.outputPath('call.png') })
+
+    // Calling stopped nothing; that is a second press.
+    await expect(bar.getByText('설비가 서 있나요?')).toBeVisible()
+    await bar.getByRole('button', { name: '정지도 적기' }).click()
+    await dialog.getByRole('button', { name: '정지 적기' }).click()
+    await expect(page.getByText(`${press} 정지 중`)).toBeVisible()
+    await expect(bar.getByText('설비가 서 있나요?')).toBeHidden()
+
+    const line = waiting.getByRole('listitem').filter({ hasText: press })
+    // As when someone comes back to the screen: it reads at once.
+    const look = (one: Page) => one.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await look(board)
+    await expect(line).toContainText('원료 떨어짐')
+    await expect.poll(tones).toBe(4)
+    await looksRight(board)
+    await board.screenshot({ path: info.outputPath('board.png') })
+
+    // Without a connection old calls are not shown as if they were current.
+    await board.route('**/help-calls?**', (route) => route.abort())
+    await look(board)
+    await expect(waiting).toContainText('연결이 끊겨 지금 누가 부르는지 알 수 없습니다')
+    await expect(line).toHaveCount(0)
+    await looksRight(board)
+    await board.unrouteAll()
+    await look(board)
+    await expect(line).toBeVisible()
+    // It was known before, so it makes no sound again.
+    expect(await tones()).toBe(4)
+
+    await line.getByRole('button', { name: '가는 중' }).click()
+    await expect(line).toContainText('김공장 가는 중')
+    await look(page)
+    await expect(bar).toContainText('김공장 가는 중')
+    await line.getByRole('button', { name: '끝냄' }).click()
+    await board.getByRole('dialog').getByLabel('무엇을 했나요?').fill('원료를 채움')
+    await board.getByRole('dialog').getByRole('button', { name: '끝냄' }).click()
+    await expect(line).toHaveCount(0)
+    await waiting.getByText('이번 주에 답하는 데 걸린 시간').click()
+    await expect(waiting.getByRole('row').filter({ hasText: press })).toContainText('1번—')
+    await looksRight(board)
+    await board.context().close()
+
+    // And one the caller takes back.
+    await look(page)
+    await expect(bar).not.toContainText('자재 부름')
+    await bar.getByRole('button', { name: '정비 부르기' }).click()
+    await bar.getByRole('button', { name: '정비 부른 것 취소' }).click()
+    await expect(bar).not.toContainText('정비 부름')
+  })
+}
+
 test('the foreman sees where the time of a machine went, and what keeps a rate from being known', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page)
