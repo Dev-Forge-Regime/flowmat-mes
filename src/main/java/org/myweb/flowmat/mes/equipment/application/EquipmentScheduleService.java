@@ -48,6 +48,7 @@ import org.myweb.flowmat.mes.equipment.repository.EquipmentScheduleRepository;
 import org.myweb.flowmat.mes.identity.ProjectAccess;
 import org.myweb.flowmat.mes.identity.SignIn;
 import org.myweb.flowmat.mes.project.ProjectCalendar;
+import org.myweb.flowmat.mes.worktime.CountedTime;
 import org.myweb.flowmat.mes.global.BusinessException;
 import org.myweb.flowmat.mes.global.ErrorCode;
 import org.myweb.flowmat.mes.global.IdGenerator;
@@ -704,6 +705,19 @@ public class EquipmentScheduleService implements EquipmentWorkingTimeQuery {
             return EquipmentScheduleService.this.window(versions.getOrDefault(equipment.getEquipmentId(), List.of()), equipment,
                 (first, last) -> own.stream().filter(day -> !day.getOverrideDate().isBefore(first) && !day.getOverrideDate().isAfter(last)).toList(),
                 downtimes(equipment), from, to);
+        }
+
+        /**
+         * The time of its shifts in the window, less holidays and with planned downtime left in; a date before its first calendar counts
+         * whole, by the clock. Nothing when it has no calendar in the window at all.
+         */
+        public Optional<CountedTime> shiftTime(Equipment equipment, OffsetDateTime from, OffsetDateTime to) {
+            List<EquipmentDayOverride> own = days.getOrDefault(equipment.getEquipmentId(), List.of());
+            Shifts shifts = shifts(versions.getOrDefault(equipment.getEquipmentId(), List.of()), equipment,
+                (first, last) -> own.stream().filter(day -> !day.getOverrideDate().isBefore(first) && !day.getOverrideDate().isAfter(last)).toList(),
+                from.toInstant(), to.toInstant());
+            return !shifts.calendarSet() ? Optional.empty()
+                : Optional.of(new CountedTime(merge(shifts.spans()).stream().mapToLong(Span::seconds).sum(), !shifts.open().isEmpty()));
         }
 
         /** Live downtime that overlaps what was read, earliest first. */

@@ -3,7 +3,7 @@ import type { Job, JobStep, StepStatus } from './api'
 import { duration, instantIn, limitsOf, parseMeasured, parseQuantity, remaining, tasksOf, typeKey, workCentersOf } from './work'
 
 const step = (stepNo: number, status: StepStatus, workCenter: string | null, goodQuantity = 0): JobStep => ({
-  jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentName: null, workCondition: null, status,
+  jobStepId: `s${stepNo}`, stepNo, stepName: `단계 ${stepNo}`, workCenter, equipmentId: null, equipmentName: null, workCondition: null, status,
   goodQuantity, defectQuantity: 0, workedSeconds: 0, standardMinutes: 1, lastUserId: null, checks: [],
 })
 

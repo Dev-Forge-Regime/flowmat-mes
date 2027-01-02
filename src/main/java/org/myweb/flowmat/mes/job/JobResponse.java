@@ -11,7 +11,7 @@ public record JobResponse(String jobId, int jobNo, String itemId, String itemCod
                           boolean late, List<Step> steps) {
 
     /** {@code standardMinutes}: setup and run time for the job's quantity. {@code workedSeconds}: up to now. */
-    public record Step(String jobStepId, int stepNo, String stepName, String workCenter, String equipmentName, String workCondition,
+    public record Step(String jobStepId, int stepNo, String stepName, String workCenter, String equipmentId, String equipmentName, String workCondition,
                        String status, BigDecimal goodQuantity, BigDecimal defectQuantity, long workedSeconds,
                        BigDecimal standardMinutes, String lastUserId, List<Check> checks) {
     }
